@@ -232,12 +232,38 @@ for g, c in zip(ug, ua["class"]):
     elif c == "cemetery": fill(g, 1 / 200, [2], 900)
     elif c == "orchard": fill(g, 0, [3], 900, 9)
     elif c in ("university", "hospital", "school"): fill(g, 1 / 700, [0, 2, 1], 900)
+# Bahçe ve sokak ağaçları: uydu görüntüsünün yeşil olduğu şehir içi noktalara, bulvarların iki yanına
+if os.path.exists(f"{tmp}/city.npy"):
+    im = np.load(f"{tmp}/city.npy").astype(np.float32); ih, iw = im.shape[:2]
+    green = gaussian_filter((im[..., 1] - im[..., 0]) / (im.sum(2) + 1), 1); dark = 1 - np.clip(im.mean(2) / 160, 0, 1)
+    P = np.c_[rng.uniform(X0, X1, 1500000), rng.uniform(Z0, Z1, 1500000)]
+    px = lambda a, w, h: a[((P[:, 1] - Z0) / (Z1 - Z0) * h).astype(int).clip(0, h - 1), ((P[:, 0] - X0) / (X1 - X0) * w).astype(int).clip(0, w - 1)]
+    gr = np.clip(px(green, iw, ih) * 16 + .28, 0, 1) * (.35 + .65 * px(dark, iw, ih)); town = np.clip(px(urb, mw, mh) / 90., 0, 1)
+    P = P[rng.random(len(P)) < np.minimum(gr * town * 4 + .2 * (town > .12), .5)]
+    rtree = shapely.STRtree(rg); q = shapely.points(P); on = np.unique(rtree.query(q, "dwithin", distance=5.5)[0]); P = np.delete(P, on, 0)
+    trees += [(a, b, int(t)) for (a, b), t in zip(P, rng.choice([0, 0, 0, 0, 3, 3, 2, 1], len(P)))]; print("bahçe ağacı", len(P))
+    n0 = len(trees)
+    for g, c in zip(rg, ra["class"]):
+        if c not in ("primary", "secondary", "tertiary") or g.geom_type != "LineString": continue
+        w = W[c][1] + 3.2; palm = rng.random() < .45; L = g.length
+        for s in np.arange(6, L - 6, 13 if palm else 11):
+            a, b = g.interpolate(s), g.interpolate(min(s + 2, L)); l = math.hypot(b.x - a.x, b.y - a.y) or 1
+            for sd in (-1, 1):
+                if rng.random() < .62: trees.append((a.x - (b.y - a.y) / l * w * sd, a.y + (b.x - a.x) / l * w * sd, 1 if palm else 0))
+    c = np.array([t[:2] for t in trees[n0:]]); on = set(np.unique(rtree.query(shapely.points(c), "dwithin", distance=4.6)[0]) + n0)   # karşı şeride düşenler
+    trees = [t for i, t in enumerate(trees) if i not in on]; print("cadde ağacı", len(trees) - n0)
 T = np.array(trees); keep = (np.abs(T[:, 0]) < X1 - 50) & (T[:, 1] > Z0 + 50) & (T[:, 1] < Z1 - 50)
 btree = shapely.STRtree(bg); pts = shapely.points(T[:, :2]); hit = np.unique(btree.query(pts, "within")[0]); keep[hit] = False
 keep &= ~shapely.contains_xy(runway_zone.buffer(80), T[:, 0], T[:, 1])
 wa_ = np.asarray(wm); keep &= wa_[((T[:, 1].clip(Z0, Z1 - 1) - Z0) / (Z1 - Z0) * mh).astype(int), ((T[:, 0].clip(X0, X1 - 1) - X0) / (X1 - X0) * mw).astype(int)] < 60
 T = T[keep]; print("ağaç", len(T))
+T = T[rng.permutation(len(T))]                          # uzakta ilk N ağaç çizilir
 save("trees.bin", np.c_[T[:, 0] * 2, T[:, 1] * 2, T[:, 2]].round().astype("<i2").tobytes())
+
+# ---------- örtü haritası: R çim/park, G tarla/bahçe, B toprak/moloz ----------
+def cover(cl): return raster([(g, 255, 0) for t, a in ((ug, ua["class"]), (lg, la["class"])) for g, c in zip(t, a) if c in cl and g.geom_type in ("Polygon", "MultiPolygon")], 4096, 3270, X0, X1, Z0, Z1).filter(ImageFilter.GaussianBlur(.8))
+Image.merge("RGB", [cover({"park", "cemetery", "grass", "garden", "pitch", "golf_course", "recreation_ground", "village_green", "university", "stadium"}), cover({"farmland", "orchard", "vineyard", "farm", "greenhouse_horticulture"}), cover({"construction", "brownfield", "landfill", "quarry", "bare_rock", "sand"})]).save(f"{out}/cover.webp", quality=60, method=4)
+print("örtü", os.path.getsize(f"{out}/cover.webp"), collections.Counter(ua["class"]).most_common(14))
 
 # ---------- isimler ----------
 dg, da = load("divisions" if os.path.exists(f"{src}/divisions.parquet") else "division", ["subtype", "names"])

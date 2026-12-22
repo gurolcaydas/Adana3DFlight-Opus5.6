@@ -38,8 +38,12 @@ class Kit {
     const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), z0 = sections[0][0], L = sections[sections.length - 1][0] - z0, X = (z) => ((z - z0) / L) * W, Y = (q) => (1 - q) * H;
     // iki yanı okunur yazıyla boyar: draw(ctx, k) içinde x = -z*k (k, metre başına piksel; sol yanda işaret ters)
     const sides = (z, q, draw) => { const kx = W / L; x.save(); x.translate(X(z), Y(q)); x.scale(-1, 1); draw(x, kx); x.restore(); x.save(); x.translate(X(z), Y(1 - q)); x.scale(1, -1); draw(x, -kx); x.restore(); };
-    paint(x, X, Y, W, H, sides); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    const m = new THREE.MeshStandardMaterial({ map: t, metalness: 0.15, roughness: 0.34, shadowSide: THREE.DoubleSide }); this.bodyMat = m; return this.add(loft(sections, opt), m);
+    paint(x, X, Y, W, H, sides); x.lineWidth = 1; const zs = Math.max(0.55, L / 26);
+    for (let z = z0 + zs; z < z0 + L - zs; z += zs) { x.strokeStyle = 'rgba(20,26,32,.20)'; x.beginPath(); x.moveTo(X(z), 0); x.lineTo(X(z), H); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.16)'; x.beginPath(); x.moveTo(X(z) + 1.5, 0); x.lineTo(X(z) + 1.5, H); x.stroke(); }
+    x.strokeStyle = 'rgba(20,26,32,.13)'; for (const q of [0.08, 0.19, 0.33, 0.42, 0.58, 0.67, 0.81, 0.92]) { x.beginPath(); x.moveTo(X(z0 + L * 0.06), Y(q)); x.lineTo(X(z0 + L * 0.95), Y(q)); x.stroke(); }
+    let sd = 5; const rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 240; i++) { const a = rn() * W, b = rn() * H, l = 20 + rn() * 130, g = x.createLinearGradient(a, 0, a + l, 0); g.addColorStop(0, `rgba(40,34,26,${0.05 + rn() * 0.06})`); g.addColorStop(1, 'rgba(40,34,26,0)'); x.fillStyle = g; x.fillRect(a, b, l, 1 + rn() * 5); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    const m = new THREE.MeshPhysicalMaterial({ map: t, metalness: 0.05, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.12, shadowSide: THREE.DoubleSide }); this.bodyMat = m; return this.add(loft(sections, opt), m);
   }
   /** İki yanlı kanat; cuts: [ad, açıklık0, açıklık1] hareketli parçalar */
   wing({ x0, y0, z0, c0, x1, y1, z1, c1, th = 0.12, cut = 0.76, cuts = [], mat, moveMat = mat, camber }) {

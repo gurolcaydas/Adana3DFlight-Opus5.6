@@ -7,6 +7,8 @@ import { PlaneModel } from './planes.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
+import { Post } from './post.js';
+import { Cockpit } from './cockpit.js';
 
 const $ = (id) => document.getElementById(id), P = new URLSearchParams(location.search), touch = matchMedia('(pointer:coarse)').matches || P.has('touch');
 const store = { get(k) { try { return JSON.parse(localStorage.getItem('adana-ucus') || '{}')[k]; } catch { return undefined; } }, set(k, v) { try { const o = JSON.parse(localStorage.getItem('adana-ucus') || '{}'); o[k] = v; localStorage.setItem('adana-ucus', JSON.stringify(o)); } catch {} } };
@@ -14,17 +16,17 @@ const qname = QUALITY[P.get('q')] ? P.get('q') : QUALITY[store.get('q')] ? store
 const opt = { plane: 'c172', time: 'day', mode: 'easy', start: 'air' };
 for (const [k, ok] of [['plane', ORDER], ['time', ['day', 'night']], ['mode', ['easy', 'real']], ['start', ['air', 'sakirpasa', 'incirlik']]]) if (ok.includes(P.get(k))) opt[k] = P.get(k);
 
-let renderer, scene, cam, world, hud, model, ac, state = 'load', camMode = 0, smoke = false, input, sound = new Sound(), fx, env = {}, last = 0, orb = { x: 0, y: 0, t: 0, zoom: 1 }, chase = { h: 0, p: 0, b: 0 }, crashT = 0, menuA = 0.6, tower = null, dpr = 1, maxDpr = 1, perf = { n: 0, t: 0 }, touchSeen = null, placeT = 0;
+let renderer, scene, cam, world, hud, model, ac, state = 'load', camMode = 0, smoke = false, input, sound = new Sound(), fx, env = {}, last = 0, orb = { x: 0, y: 0, t: 0, zoom: 1 }, chase = { h: 0, p: 0, b: 0 }, crashT = 0, menuA = 0.6, tower = null, dpr = 1, maxDpr = 1, perf = { n: 0, t: 0 }, touchSeen = null, placeT = 0, post = null, cockpit = null;
 const sim = (window.__sim = { auto: !P.has('manual') });
 
 function fail(e) { console.error(e); $('loadtxt').textContent = 'Yüklenemedi: ' + (e.message || e) + '. Sayfayı yenileyip tekrar dene.'; document.body.classList.add('loading'); }
 
 async function boot() {
   document.body.classList.toggle('touch', touch);
-  try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' }); } catch { throw new Error('tarayıcında WebGL 2 kapalı'); }
+  try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: qname === 'low', powerPreference: 'high-performance' }); } catch { throw new Error('tarayıcında WebGL 2 kapalı'); }
   maxDpr = Math.min(devicePixelRatio || 1, QUALITY[qname].px); dpr = P.has('dpr') ? +P.get('dpr') : maxDpr; renderer.setPixelRatio(dpr); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.shadowMap.enabled = QUALITY[qname].shadow > 0; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); location.reload(); });
-  scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(58, 1, 1, 160000); world = new World(scene, renderer, qname); sim.world = world; sim.scene = scene; sim.cam = cam; sim.renderer = renderer;
+  if (qname !== 'low') post = new Post(renderer); scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(58, 1, 1, 160000); world = new World(scene, renderer, qname); sim.world = world; sim.scene = scene; sim.cam = cam; sim.renderer = renderer;
   await Promise.all([world.load((v) => { $('loadbar').style.width = v * 100 + '%'; if (v > 0.9) $('loadtxt').textContent = 'Şehir kuruluyor'; }), document.fonts.load('700 20px Archivo', 'AaŞşİı')]);
   hud = new Hud(world); fx = new Effects(scene); input = new Input(action); input.invert = !!store.get('inv'); if (touch) { $('touch').hidden = false; input.bindTouch($('touch')); }
   sound.on = store.get('snd') !== false; bindUi(); resize(); addEventListener('resize', resize); if (opt.time === 'night') { world.nightTarget = 1; world.applyNight(1); } setPlane(opt.plane); world.requestTiles(400, 600); toMenu(); document.body.classList.remove('loading');
@@ -102,7 +104,7 @@ const q1 = new THREE.Quaternion(), v1 = new THREE.Vector3(), e1 = new THREE.Eule
 function camera(dt) {
   const p = v1.set(...ac.pos), s = ac.spec, k = 1 - Math.exp(-dt * 3.2); model.group.visible = true; let fov = 58;
   if (state === 'menu') { menuA += dt * 0.09; const wide = innerWidth > 820, r = s.cam * (wide ? 1.35 : 1.75), a = menuA, el = 0.24; cam.position.set(p.x + Math.sin(a) * r * Math.cos(el), p.y + r * Math.sin(el), p.z + Math.cos(a) * r * Math.cos(el)); cam.up.set(0, 1, 0); cam.lookAt(p.x, p.y - r * (innerHeight < 520 ? 0.24 : wide ? 0.13 : 0.10), p.z); fov = 50; }
-  else if (camMode === 1) { model.group.visible = false; q1.set(...ac.q); const n = s.hull[0]; cam.position.set(0, Math.max(0.6, s.hull[4][1] * 0.5), n[2] * 0.75).applyQuaternion(q1).add(p); e1.set(-orb.y * 0.8, orb.x, 0); cam.quaternion.copy(q1).multiply(new THREE.Quaternion().setFromEuler(e1)); fov = 68; }
+  else if (camMode === 1) { model.group.visible = false; q1.set(...ac.q); const n = s.hull[0]; cam.position.set(0, Math.max(0.6, s.hull[4][1] * 0.5), n[2] * 0.75).applyQuaternion(q1).add(p); e1.set(-orb.y * 0.8 - (innerHeight > 480 ? 0.10 : 0.05), orb.x, 0); cam.quaternion.copy(q1).multiply(new THREE.Quaternion().setFromEuler(e1)); fov = 68; }
   else if (camMode === 2) { if (!tower || Math.hypot(tower.x - p.x, tower.z - p.z) > Math.max(420, ac.speed * 7)) { const h = ac.heading, f = Math.max(140, ac.speed * 4), x = p.x + Math.sin(h) * f + Math.cos(h) * 45, z = p.z - Math.cos(h) * f + Math.sin(h) * 45; tower = new THREE.Vector3(x, Math.max(world.height(x, z) + 14, p.y - 25), z); } cam.position.copy(tower); cam.up.set(0, 1, 0); cam.lookAt(p); fov = Math.max(9, Math.min(50, (2 * Math.atan((s.cam * 1.1) / tower.distanceTo(p)) * 180) / Math.PI)); }
   else {
     const dh = Math.atan2(Math.sin(ac.heading - chase.h), Math.cos(ac.heading - chase.h)), up = Math.cos(ac.bank) < 0 ? -1 : 1; chase.h += dh * k; chase.p += (Math.max(-0.9, Math.min(0.9, ac.pitch)) - chase.p) * k; chase.b += (ac.bank * 0.22 * (up > 0 ? 1 : 0) - chase.b) * k;
@@ -126,11 +128,17 @@ function frame(dt) {
   model.group.position.set(...ac.pos); model.group.quaternion.set(...ac.q); const run = state !== 'pause' && state !== 'map'; if (run) { model.update(dt, ac, envMap()); fx.update(dt); camera(dt); }
   cam.near = camMode === 1 && state !== 'menu' ? 0.5 : Math.max(1, Math.min(6, ac.agl / 60)); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); world.update(run ? dt : 0, cam, model.group.position); U.uPx.value = (renderer.getDrawingBufferSize(new THREE.Vector2()).y / 1080) * (58 / cam.fov); if (world.pitchMat) world.pitchMat.emissiveIntensity = world.night * 0.9;
   if (state === 'fly') { hud.t += dt; hud.draw(ac, cam, camMode, touch); if ((sim.f = (sim.f || 0) + 1) % 2) hud.drawMini(ac); if (touch) { $('thr').firstElementChild.style.height = ac.throttle * 100 + '%'; $('thr').lastElementChild.textContent = `Gaz %${Math.round(ac.throttle * 100)}`; } }
-  sound.update(ac, camMode === 1, state !== 'fly'); renderer.render(scene, cam);
+  sound.update(ac, camMode === 1, state !== 'fly');   const inside = state !== 'menu' && camMode === 1 && !ac.crashed; if (inside && cockpit?.id !== opt.plane) { cockpit?.dispose(); cockpit = new Cockpit(opt.plane); cockpit.id = opt.plane; }
+  const draw = () => { renderer.render(scene, cam); if (inside) cockpit.render(renderer, cam, ac, run ? dt : 0, envMap(), world.sunDir); };
+  post ? post.render(draw, world.night) : draw();
 }
 function loop(t) {
   requestAnimationFrame(loop); const raw = last ? (t - last) / 1000 : 0.016, dt = Math.min(0.05, raw); last = t; frame(dt);
-  if (raw < 0.25) { perf.n++; perf.t += raw; } if (perf.t > 1.5) { const ms = (perf.t / perf.n) * 1000; sim.ms = ms; perf.n = perf.t = 0; const old = dpr; if (ms > 25 && dpr > 0.6) dpr = Math.max(0.6, dpr * 0.85); else if (ms < 17.5 && dpr < maxDpr && (sim.up = (sim.up || 0) + 1) > 4) { dpr = Math.min(maxDpr, dpr * 1.1); sim.up = 0; } if (old !== dpr && !P.has('dpr')) resize(); else dpr = P.has('dpr') ? old : dpr; }
+  // Uyarlanır çözünürlük: düşürmek işe yaramıyorsa (tarayıcı kare hızını sınırlıyorsa) keskinliği geri verir
+  if (raw < 0.25) { perf.n++; perf.t += raw; } if (perf.t < 1.5) return; const ms = (perf.t / perf.n) * 1000; sim.ms = ms; perf.n = perf.t = 0; if (P.has('dpr')) return; const old = dpr;
+  if (perf.from) { if (ms > perf.ms * 0.94) { dpr = perf.from; perf.hold = 14; } perf.from = 0; } else if (perf.hold > 0) perf.hold--;
+  else if (ms > 25 && dpr > 0.7) { perf.from = dpr; perf.ms = ms; dpr = Math.max(0.7, dpr * 0.8); } else if (ms < 17.5 && dpr < maxDpr && (sim.up = (sim.up || 0) + 1) > 4) { dpr = Math.min(maxDpr, dpr * 1.12); sim.up = 0; }
+  if (old !== dpr) resize();
 }
 Object.assign(sim, { frame, startFlight, setPlane, setNight, action, opt, setCam(m) { camMode = m; tower = null; } });
 Object.defineProperties(sim, { state: { get: () => state }, input: { get: () => input } });

@@ -3,7 +3,8 @@ import earcut from '../vendor/earcut.js';
 import { Terrain, X0, Z0, TILE } from './terrain.js';
 
 let terrain, bBuf, rBuf, ntx, ntz, lodKeep = 1;
-const RT = 2000; // yol karosu
+const RT = 2000, DC = 200; // yol karosu, ayrıntı hücresi (m)
+const parked = new Map();
 
 // Yeniden kullanılan büyüyen diziler
 let cap = 1 << 16, icap = 1 << 17;
@@ -19,23 +20,25 @@ function vert(x, y, z, nx, ny, nz, u, v, a, b, c, d) {
 function tri(a, b, c) { if (ni + 3 > icap) { icap *= 2; I = grow(I, icap); } I[ni++] = a; I[ni++] = b; I[ni++] = c; }
 // D: [parça(0 duvar,1 düz çatı,2 kiremit,3 beton), renk tohumu, tür, kat sayısı]
 
+const polyArea = (pts, n) => { let a = 0; for (let i = 0; i < n; i++) { const j = (i + 1) % n; a += pts[i * 2] * pts[j * 2 + 1] - pts[j * 2] * pts[i * 2 + 1]; } return Math.abs(a) / 200; };
+const isHip = (pts, n, h, type, seed, area) => n === 4 && type === 0 && area > 45 && area < 420 && h < 19 && seed % 100 < (h < 8 ? 40 : 26); // kırma çatılı ev
 function building(pts, n, h, type, seed, ox, oz) { // pts: karo-yerel, 0.1 m
   let lo = 1e9, hi = -1e9, cx = 0, cz = 0;
   for (let i = 0; i < n; i++) { const g = terrain.height(ox + pts[i * 2] / 10, oz + pts[i * 2 + 1] / 10); if (g < lo) lo = g; if (g > hi) hi = g; cx += pts[i * 2]; cz += pts[i * 2 + 1]; }
   cx /= n; cz /= n;
-  const y0 = (lo - 0.6) * 10, y1 = Math.max(hi + 2.4, lo + h) * 10, H = (y1 - y0) / 10, fl = Math.max(1, Math.round(H / 3.1)), v1 = fl * 64;
+  const y0 = (lo - 0.6) * 10, y1 = Math.max(hi + 2.4, lo + h) * 10, H = (y1 - y0) / 10, fl = Math.max(1, Math.round(H / 3.1));
+  const area = polyArea(pts, n), hip = isHip(pts, n, h, type, seed, area), par = hip || area < 40 ? 0 : type === 1 ? 6 : 8, yw = y1 + par, v1 = Math.round((fl + (par / 10) * (fl / H)) * 64);
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, ax = pts[i * 2], az = pts[i * 2 + 1], bx = pts[j * 2], bz = pts[j * 2 + 1], dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
     if (L < 1) continue;
     const nx = dz / L, nz = -dx / L, bays = Math.max(1, Math.round(L / (type === 1 ? 55 : 33))), u1 = Math.min(bays * 64, 32000), pt = L < 14 ? 3 : 0;
-    const a = vert(ax, y0, az, nx, 0, nz, 0, 0, pt, seed, type, fl), b = vert(ax, y1, az, nx, 0, nz, 0, v1, pt, seed, type, fl),
-      c = vert(bx, y1, bz, nx, 0, nz, u1, v1, pt, seed, type, fl), d = vert(bx, y0, bz, nx, 0, nz, u1, 0, pt, seed, type, fl);
+    const a = vert(ax, y0, az, nx, 0, nz, 0, 0, pt, seed, type, fl), b = vert(ax, yw, az, nx, 0, nz, 0, v1, pt, seed, type, fl),
+      c = vert(bx, yw, bz, nx, 0, nz, u1, v1, pt, seed, type, fl), d = vert(bx, y0, bz, nx, 0, nz, u1, 0, pt, seed, type, fl);
     tri(a, b, c); tri(a, c, d);
   }
   // Çatı
   const e = (i, j) => Math.hypot(pts[i * 2] - pts[j * 2], pts[i * 2 + 1] - pts[j * 2 + 1]);
-  let area = 0; for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += pts[i * 2] * pts[j * 2 + 1] - pts[j * 2] * pts[i * 2 + 1]; } area = Math.abs(area) / 200;
-  if (n === 4 && type === 0 && area > 45 && area < 420 && h < 19 && seed % 100 < (h < 8 ? 58 : 38)) {
+  if (hip) {
     const s = e(0, 1) >= e(1, 2) ? 0 : 1, q = [0, 1, 2, 3].map((k) => { const m = (k + s) % 4; return [pts[m * 2], pts[m * 2 + 1]]; });
     const w = Math.min(e(s, (s + 1) % 4), e((s + 1) % 4, (s + 2) % 4)), Lg = Math.max(e(0, 1), e(1, 2)), t = Math.min(0.5, (w * 0.5) / Lg);
     const m0 = [(q[3][0] + q[0][0]) / 2, (q[3][1] + q[0][1]) / 2], m1 = [(q[1][0] + q[2][0]) / 2, (q[1][1] + q[2][1]) / 2];
@@ -91,7 +94,7 @@ function buildRoads() {
   for (let r = 0; r < n; r++) {
     const k = u8[p], bridge = u8[p + 1], w = u8[p + 2] / 20, np = u8[p + 3], raw = new Int16Array(rBuf, p + 4, np * 2); p += 4 + np * 4;
     const key = Math.floor((raw[0] / 2 - X0) / RT) + ',' + Math.floor((raw[1] / 2 - Z0) / RT);
-    let t = tiles.get(key); if (!t) { const [a, b] = key.split(',').map(Number); tiles.set(key, (t = { ox: X0 + (a + 0.5) * RT, oz: Z0 + (b + 0.5) * RT, pos: [], uv: [], idx: [], pos2: [], uv2: [], idx2: [] })); }
+    let t = tiles.get(key); if (!t) { const [a, b] = key.split(',').map(Number); tiles.set(key, (t = { ox: X0 + (a + 0.5) * RT, oz: Z0 + (b + 0.5) * RT, pos: [], uv: [], idx: [], pos2: [], uv2: [], idx2: [], pos3: [], uv3: [], idx3: [] })); }
     // zemine otursun diye en çok 30 m aralıkla böl
     const X = [], Z = [], S = []; let s = 0;
     for (let i = 0; i < np; i++) {
@@ -113,6 +116,16 @@ function buildRoads() {
       pos.push(X[i] - nx - t.ox, y, Z[i] - nz - t.oz, X[i] + nx - t.ox, y, Z[i] + nz - t.oz); uv.push(-w, S[i], k + bridge * 16, w, S[i], k + bridge * 16);
       if (i < m - 1) { const a = base + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
+    if (k > 1 && k < 6) { // kaldırım şeridi asfaltın altına serilir
+      const W2 = w + (k === 5 ? 1.35 : 2.3); base = t.pos3.length / 3;
+      for (let i = 0; i < m; i++) { const nx = NXs[i] * W2, nz = NZs[i] * W2, y = Y[i] + lift - 0.03; t.pos3.push(X[i] - nx - t.ox, y, Z[i] - nz - t.oz, X[i] + nx - t.ox, y, Z[i] + nz - t.oz); t.uv3.push(-W2, S[i], W2, W2, S[i], W2); if (i < m - 1) { const a = base + i * 2; t.idx3.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+    }
+    if (k === 5 && !bridge && s > 25) for (const sd of [-1, 1]) { // park etmiş araçlar
+      let i = 1; for (let q = 9 + rnd() * 6; q < s - 9; q += 5.6 + (rnd() < 0.55 ? rnd() * 22 : 0)) {
+        while (S[i] < q) i++; const f = (q - S[i - 1]) / (S[i] - S[i - 1]), o = (w - 0.85) * sd, x = X[i - 1] + (X[i] - X[i - 1]) * f + NXs[i] * o, z = Z[i - 1] + (Z[i] - Z[i - 1]) * f + NZs[i] * o, c = Math.floor((x - X0) / DC) + ',' + Math.floor((z - Z0) / DC);
+        let a = parked.get(c); if (!a) parked.set(c, (a = [])); a.push(x, Y[i - 1] + (Y[i] - Y[i - 1]) * f + lift, z, Math.atan2(X[i] - X[i - 1], Z[i] - Z[i - 1]) + (sd > 0 ? Math.PI : 0) + (rnd() - 0.5) * 0.06, rnd());
+      }
+    }
     if (bridge && s > 25) for (const sd of [-1, 1]) { // tabliye yan yüzü
       base = pos.length / 3;
       for (let i = 0; i < m; i++) { const x = X[i] + sd * NXs[i] * w - t.ox, z = Z[i] + sd * NZs[i] * w - t.oz, y = Y[i] + lift; pos.push(x, y + 0.7, z, x, y - 1.6, z); uv.push(0, S[i], 32, 0, S[i], 32); if (i < m - 1) { const a = base + i * 2; sd < 0 ? idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2) : idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
@@ -124,17 +137,54 @@ function buildRoads() {
     if (k < 5 && s > 120) { const f = []; for (let i = 0; i < m; i++) f.push(X[i], Y[i] + lift, Z[i], S[i]); routes.push({ k, w, len: s, p: new Float32Array(f) }); }
   }
   const out = [], tr = [];
-  for (const t of tiles.values()) for (const [a, b, c, minor] of [[t.pos, t.uv, t.idx, 0], [t.pos2, t.uv2, t.idx2, 1]]) {
+  for (const t of tiles.values()) for (const [a, b, c, minor] of [[t.pos, t.uv, t.idx, 0], [t.pos2, t.uv2, t.idx2, 1], [t.pos3, t.uv3, t.idx3, 2]]) {
     if (!c.length) continue; const g = { ox: t.ox, oz: t.oz, minor, pos: new Float32Array(a), uv: new Float32Array(b), idx: new Uint32Array(c) }; out.push(g); tr.push(g.pos.buffer, g.uv.buffer, g.idx.buffer);
   }
   const L = new Float32Array(lamps); tr.push(L.buffer);
   postMessage({ type: 'roads', tiles: out, lamps: L, routes }, tr);
 }
 
+// Yakındaki 200 m'lik hücre için balkon, klima, güneş enerjisi ve park etmiş araç örnekleri.
+// kutu: [x,y,z,açı, en,boy,derinlik,tür*256+tohum]  tür 0 balkon, 1 camlı balkon, 2 klima, 3 baca   ısıtıcı: [x,y,z,ölçek]
+function detail(ci, cj) {
+  const tx = Math.floor((ci * DC) / TILE), tz = Math.floor((cj * DC) / TILE), ox = X0 + (tx + 0.5) * TILE, oz = Z0 + (tz + 0.5) * TILE, cx = X0 + (ci + 0.5) * DC, cz = Z0 + (cj + 0.5) * DC, dv = new DataView(bBuf), u8 = new Uint8Array(bBuf);
+  const big = [], small = [], heat = [], cars = (parked.get(ci + ',' + cj) || []).map((v, i) => (i % 5 === 0 ? v - cx : i % 5 === 2 ? v - cz : v)); let ymin = 1e9, ymax = -1e9;
+  if (tx >= 0 && tz >= 0 && tx < ntx && tz < ntz) {
+    const o = 4 + (tz * ntx + tx) * 8, count = Math.ceil(dv.getUint32(o, true) * lodKeep); let p = 4 + ntx * ntz * 8 + dv.getUint32(o + 4, true);
+    for (let b = 0; b < count; b++) {
+      const n = u8[p], h = u8[p + 1] / 2, type = u8[p + 2], seed = u8[p + 3], pts = new Int16Array(bBuf, p + 4, n * 2); p += 4 + n * 4;
+      let mx = 0, mz = 0; for (let i = 0; i < n; i++) { mx += pts[i * 2]; mz += pts[i * 2 + 1]; } mx = ox + mx / n / 10; mz = oz + mz / n / 10;
+      if (type !== 0 || Math.abs(mx - cx) > DC / 2 || Math.abs(mz - cz) > DC / 2) continue; const area = polyArea(pts, n); if (area < 40) continue;
+      let lo = 1e9, hi = -1e9; const X = [], Z = []; for (let i = 0; i < n; i++) { X.push(ox + pts[i * 2] / 10); Z.push(oz + pts[i * 2 + 1] / 10); const g = terrain.height(X[i], Z[i]); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+      const y0 = lo - 0.6, y1 = Math.max(hi + 2.4, lo + h), H = y1 - y0, fl = Math.max(1, Math.round(H / 3.1)), fh = H / fl, shift = Math.floor(seed / 7); let q = seed * 7919 + b; const rnd = () => ((q = (q * 16807 + 11) % 2147483647) / 2147483647); rnd(); ymin = Math.min(ymin, y0); ymax = Math.max(ymax, y1 + 4);
+      let li = 0, ll = 0; for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, dx = X[j] - X[i], dz = Z[j] - Z[i], L = Math.hypot(dx, dz); if (L > ll) { ll = L; li = i; } if (L < 3) continue;
+        const bays = Math.max(1, Math.round(L / 3.3)), bw = L / bays, ux = dx / L, uz = dz / L, nx = uz, nz = -ux, yaw = Math.atan2(nx, nz), bal = seed % 5 > 1.5 && fl > 2.5;
+        for (let c = 0; c < bays; c++) {
+          const k3 = (c + shift) % 3; if (bal && k3 === 1) {                      // k3 1 ve 2 olan iki açıklık tek balkondur
+            const two = c + 1 < bays, w = bw * (two ? 2 : 1) - 0.35, s = (c + (two ? 1 : 0.5)) * bw, d = 1.25; for (let f = 1; f < fl; f++) { const gl = rnd() < 0.13; big.push(X[i] + ux * s + (nx * d) / 2 - cx, y0 + f * fh - 0.12, Z[i] + uz * s + (nz * d) / 2 - cz, yaw, w, gl ? fh * 0.93 : 1.12, d, (gl ? 256 : 0) + seed); }
+          } else if (bal && k3 === 2 && c === 0) { for (let f = 1; f < fl; f++) big.push(X[i] + ux * bw * 0.5 + nx * 0.62 - cx, y0 + f * fh - 0.12, Z[i] + uz * bw * 0.5 + nz * 0.62 - cz, yaw, bw - 0.35, 1.12, 1.25, seed); }
+          else if (!bal || k3 === 0) for (let f = fl > 3 ? 1 : 0; f < fl; f++) if (rnd() < 0.24) { const s = (c + 0.04) * bw; small.push(X[i] + ux * s + nx * 0.17 - cx, y0 + (f + 0.42) * fh, Z[i] + uz * s + nz * 0.17 - cz, yaw, 0.82, 0.58, 0.34, 512 + seed); }
+        }
+      }
+      if (isHip(pts, n, h, type, seed, area)) { if (rnd() < 0.5) small.push(mx - cx + 1.4, y1, mz - cz, 0, 0.6, 2.4, 0.6, 768 + seed); continue; }
+      // güneş enerjisi: çatıya ızgarayla, camı güneye (+z) bakar
+      const j = (li + 1) % n, ux = (X[j] - X[li]) / ll, uz = (Z[j] - Z[li]) / ll, want = Math.min(12, Math.ceil(area / 45)), pos = []; const inside = (x, z) => { let r = false; for (let a = 0, c = n - 1; a < n; c = a++) if (Z[a] > z !== Z[c] > z && x < ((X[c] - X[a]) * (z - Z[a])) / (Z[c] - Z[a]) + X[a]) r = !r; return r; };
+      for (let a = -5; a <= 5; a++) for (let c = -3; c <= 3; c++) { const x = mx + ux * a * 3.1 - uz * c * 3.6, z = mz + uz * a * 3.1 + ux * c * 3.6; if (Math.hypot(x - mx, z - mz) < (h > 10 && area > 110 ? 4 : 0)) continue; if ([[1.5, 1.4], [-1.5, 1.4], [1.5, -1.4], [-1.5, -1.4]].every(([e, f]) => inside(x + e, z + f))) pos.push([rnd(), x, z]); }
+      pos.sort((a, c) => a[0] - c[0]); for (const [t, x, z] of pos.slice(0, want)) heat.push(x - cx, y1, z - cz, 0.9 + t * 0.2);
+    }
+  }
+  for (let i = 1; i < cars.length; i += 5) { ymin = Math.min(ymin, cars[i]); ymax = Math.max(ymax, cars[i] + 2); }
+  const nb = big.length / 8, m = { type: 'detail', key: ci + ',' + cj, cx, cz, ymin, ymax, nb, box: new Float32Array(big.concat(small)), heat: new Float32Array(heat), cars: new Float32Array(cars) }; postMessage(m, [m.box.buffer, m.heat.buffer, m.cars.buffer]);
+}
+
+let queue = []; const chan = new MessageChannel(); // karolar arasında nefes alır ki ayrıntı istekleri beklemesin
+chan.port1.onmessage = () => {
+  const e = queue.shift(); if (!e) return postMessage({ type: 'done' });
+  const t = buildTile(...e); if (t) postMessage({ type: 'tile', ...t }, [t.pos.buffer, t.nor.buffer, t.uv.buffer, t.data.buffer, t.idx.buffer]); else postMessage({ type: 'tile', empty: true }); chan.port2.postMessage(0);
+};
 onmessage = ({ data: m }) => {
   if (m.type === 'init') { terrain = new Terrain(m.terrain); bBuf = m.buildings; rBuf = m.roads; lodKeep = m.keep; const dv = new DataView(bBuf); ntx = dv.getUint16(0, true); ntz = dv.getUint16(2, true); buildRoads(); }
-  if (m.type === 'tiles') {
-    for (const [tx, tz] of m.list) { const t = buildTile(tx, tz); if (t) postMessage({ type: 'tile', ...t }, [t.pos.buffer, t.nor.buffer, t.uv.buffer, t.data.buffer, t.idx.buffer]); else postMessage({ type: 'tile', empty: true }); }
-    postMessage({ type: 'done' });
-  }
+  if (m.type === 'tiles') { queue = m.list; chan.port2.postMessage(0); }
+  if (m.type === 'detail') detail(m.i, m.j);
 };

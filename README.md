@@ -36,7 +36,9 @@ Telefonda ekran kumandası, bilgisayarda oyun kolu da çalışır. Adres seçene
 |---|---|
 | `src/physics.js`, `src/specs.js` | uçuş dinamiği ve uçak verileri (Three.js'ten bağımsız) |
 | `src/world.js`, `src/shaders.js`, `src/worker.js` | şehir, arazi, ışık; geometri arka planda kurulur |
-| `src/landmarks.js`, `src/planes.js` | simge yapılar ve uçak modelleri |
+| `src/detail.js` | uçağın yakınındaki balkon, klima, güneş enerjisi, park etmiş araçlar |
+| `src/post.js` | HDR, parlama (bloom) ve ton eşleme |
+| `src/landmarks.js`, `src/planes.js`, `src/cockpit.js` | simge yapılar, uçak modelleri ve kokpit |
 | `src/hud.js`, `src/input.js`, `src/audio.js`, `src/main.js` | göstergeler, kumanda, ses, akış |
 | `tools/` | veriyi yeniden üreten betikler |
 
@@ -54,7 +56,7 @@ python3 -m venv .venv && .venv/bin/pip install pyarrow shapely numpy scipy pillo
 ## Gerçeklik sınırları
 
 - Bina tabanları gerçek, **yüksekliklerin yalnızca 910'u kayıtlı**; kalanı semt, taban alanı ve komşu binalardan tahmin edilir.
-- Cepheler temsilidir. Sabancı Merkez Camii, Taşköprü, Büyük Saat ve Yeni Adana Stadyumu ayrıca modellenmiştir.
+- Cepheler, balkonlar, çatıdaki güneş enerjisi sistemleri ve park etmiş araçlar temsilidir; ağaçların bir kısmı uydu görüntüsündeki yeşilliğe göre yerleştirilir. Sabancı Merkez Camii, Taşköprü, Büyük Saat ve Yeni Adana Stadyumu ayrıca modellenmiştir.
 - Seyrüsefer veya uçuş eğitimi için kullanılamaz.
 
 ## Kaynaklar
