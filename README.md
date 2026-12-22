@@ -2,7 +2,7 @@
 
 Three.js ile tarayıcıda çalışan, üyeliksiz uçuş simülatörü. Şehir gerçek veriden kurulur: yaklaşık 165 bin bina, 58 bin yol parçası, Seyhan Nehri ve baraj gölü, Toroslar'dan Akdeniz'e uzanan arazi.
 
-- **Uçaklar (12):** Cessna 172, Zirai 502 (ilaçlama), Airbus A320, C-47 Dakota; tarihî Vecihi K-VI, Fokker Dr.I, Spitfire Mk IX, P-51D Mustang; savaş jetleri F-104, F-4E Phantom II, F-16, KAAN. Silah yoktur.
+- **Uçaklar (12):** Cessna 172, M-18 Dromader (ilaçlama), Airbus A320, C-47 Dakota; tarihî Vecihi K-VI, Fokker Dr.I, Spitfire Mk IX, P-51D Mustang; savaş jetleri F-104, F-4E Phantom II, F-16, KAAN. Silah yoktur.
 - **Zaman:** gündüz, gün batımı, gece; duraklatınca saat elle seçilir
 - **Hava:** açık, bulutlu, sisli, yağmurlu; hafif veya kuvvetli rüzgâr
 - **Canlı şehir:** trafik, trenler, Seyhan'da ve baraj gölünde tekneler, havada başka uçaklar
@@ -45,7 +45,8 @@ Telefonda ekran kumandası, bilgisayarda oyun kolu da çalışır. Adres seçene
 | `src/life.js`, `src/varda.js` | trafik, tren, tekne ve uçaklar; Varda Köprüsü ve vadisi |
 | `src/replay.js` | uçuş kaydı, tekrar kameraları, fotoğraf ve video |
 | `src/post.js` | HDR, parlama (bloom) ve ton eşleme |
-| `src/landmarks.js`, `src/kit.js`, `src/planes.js`, `src/hangar.js`, `src/cockpit.js` | simge yapılar, uçak modelleri ve kokpit |
+| `src/ucak.js`, `src/planes.js`, `data/ucak/` | uçak modelleri: yükleme, menteşeler, boya, pervane, art yakıcı |
+| `src/landmarks.js`, `src/cockpit.js` | simge yapılar ve kokpit |
 | `src/hud.js`, `src/input.js`, `src/audio.js`, `src/main.js` | göstergeler, kumanda, ses, akış |
 | `tools/` | veriyi yeniden üreten betikler |
 
@@ -66,7 +67,7 @@ python3 -m venv .venv && .venv/bin/pip install pyarrow shapely numpy scipy pillo
 - Bina tabanları gerçek. Yüksekliklerin 910'u haritada kayıtlı; merkezde (35.316-35.364 D, 36.961-37.009 K) yaklaşık 12 bin bina uydu stereo çiftinden ölçüldü, haritada olmayan yaklaşık 190 yüksek blok aynı yolla eklendi. Batı ve kuzeyde (Çukurova dahil) 17 bin binanın yüksekliği Sentinel-2 kış görüntülerindeki gölge boyundan **hesaplandı** (`tools/heights_shadow.json`): bilinen binalarla karşılaştırınca ortalama hata 7-8 m, sık kule kümelerinde yükseklik düşük çıkabilir. Kalanı semt, taban alanı ve komşu binalardan **tahmin** edilir.
 - `tools/heights.json`: ölçülen yükseklikler, eklenen bloklar, elle modellenen Hilton ve Sheraton. Ölçümde Maxar Open Data (17 Ekim 2022, CC BY-NC 4.0) kullanıldı; görüntünün kendisi depoda yok. **Ticari kullanımdan önce bu lisansı denetleyin.**
 - Cepheler, balkonlar, çatıdaki güneş enerjisi sistemleri ve park etmiş araçlar temsilidir; ağaçların bir kısmı uydu görüntüsündeki yeşilliğe göre yerleştirilir. Sabancı Merkez Camii, Taşköprü, Büyük Saat, Yeni Adana Stadyumu, Adana Garı, Merkez Park ve Varda Köprüsü ayrıca modellenmiştir. Varda vadisi, arazi verisinde görünmediği için köprünün bilinen 98 m yüksekliğine göre oyulmuştur. Trafik, tekne, tren ve diğer uçaklar canlı veri değildir.
-- Uçakların ölçü, ağırlık ve motor gücü gerçeğe yakındır; aerodinamik katsayılar, boyamalar ve kuyruk numaraları temsilidir. Vecihi K-VI'nın görünüşü sınırlı bilgiye, KAAN'ın ağırlığı açık kaynak tahminlerine dayanır.
+- Uçakların ölçü, ağırlık ve motor gücü gerçeğe yakındır; aerodinamik katsayılar, boyamalar ve kuyruk numaraları temsilidir. Hazır modeli bulunmayan Vecihi K-VI, Albatros B.II'den; KAAN, F-22'den uyarlanmıştır. KAAN'ın ağırlığı açık kaynak tahminidir.
 - Seyrüsefer veya uçuş eğitimi için kullanılamaz.
 
 ## Kaynaklar
@@ -74,4 +75,5 @@ python3 -m venv .venv && .venv/bin/pip install pyarrow shapely numpy scipy pillo
 - Bina, yol, su, alan: © OpenStreetMap katkıcıları, Microsoft; [Overture Maps](https://overturemaps.org) 2026-12-16.0 sürümü ([ODbL](https://opendatacommons.org/licenses/odbl/))
 - Görüntü: değiştirilmiş Copernicus Sentinel-2 verisi, 28 Temmuz 2026; gölge ölçümü için kış ve yaz görüntüleri
 - Yükseklik: [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (SRTM ve diğerleri)
+- Uçak modelleri: [FlightGear](https://www.flightgear.org) uçaklarından uyarlandı, **GPL sürüm 2**. Yapanlar ve değişiklikler: [`data/ucak/KAYNAK.md`](data/ucak/KAYNAK.md)
 - [three.js](https://threejs.org) (MIT), [earcut](https://github.com/mapbox/earcut) (ISC), [Archivo](https://github.com/Omnibus-Type/Archivo) (OFL)

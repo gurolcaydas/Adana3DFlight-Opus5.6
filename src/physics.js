@@ -34,8 +34,7 @@ export class Aircraft {
     const s = this.spec, w = this.world;
     this.w = [0, 0, 0]; this.elev = this.ail = this.rud = this.trim = 0; this.crashed = null; this.stalled = false; this.touch = null; this.air = 0; this.acc = 0;
     if (alt === null) {
-      const main = s.gear[1], nose = s.gear[0];
-      this.q = euler(heading, s.tail ? Math.atan2(nose[1] - main[1], nose[2] - main[2]) : 0, 0); // kuyruk tekerleklinin burnu yukarıdadır
+      this.q = euler(heading, s.tail ? this.sitPitch() : 0, 0); // kuyruk tekerleklinin burnu yukarıdadır
       const y = Math.min(...s.gear.map((g) => rot(this.q, g)[1]));
       this.pos = [x, w.height(x, z) - y + 0.02, z]; this.vel = [0, 0, 0];
       this.throttle = this.engine = 0; this.gearDown = true; this.gearPos = 1; this.ground = true;
@@ -89,10 +88,12 @@ export class Aircraft {
   }
 
   // ---------- Kolay: lövye doğrudan yatış ve burun açısı ister, bırakınca uçak düzelir ----------
+  /** Kuyruk tekerlekli uçağın yerdeki burun yukarı açısı */
+  sitPitch() { const [t, m] = this.spec.gear; return Math.atan2(t[1] - m[1], t[2] - m[2]); }
   stepEasy(h) {
     const s = this.spec, p = this.pos, v = this.vel, gy = this.world.height(p[0], p[2]);
     let hd = this.heading, pi = this.pitch, bk = this.bank, V = this.speed;
-    const legs = -Math.min(...s.gear.map((g) => g[1])), alt = p[1] - gy - legs;
+    const legs = -Math.min(...s.gear.map((g) => g[1] * Math.cos(pi) - g[2] * Math.sin(pi))), alt = p[1] - gy - legs;
     const target = s.vStall * 0.75 + (s.vMax * 0.92 - s.vStall * 0.75) * this.throttle;
     const lift = clamp((V - s.vStall * 0.55) / (s.vStall * 0.45), 0, 1);      // yavaşlayınca yumuşak alçalma, savrulma yok
     this.stalled = !this.ground && lift < 0.75;
@@ -101,7 +102,8 @@ export class Aircraft {
       V += clamp(tgt - V, -(this.brake ? 7 : 1.6), acc) * h; if (V < 0) V = 0;
       hd += this.rudOrAil() * clamp(V / 6, 0, 1) * 0.55 / (1 + V / 45) * h;
       const up = this.elev > 0 && V > s.vStall * 0.9 ? this.elev * 12 * DEG : 0;
-      pi += (up - pi) * 2.5 * h; bk += (0 - bk) * 6 * h;
+      const sit = s.tail ? this.sitPitch() * (1 - clamp(V / s.vStall / 0.4 - 0.6, 0, 1)) : 0; // kuyruk tekerlekli, hızlanınca kuyruğunu kaldırır
+      pi += (Math.max(up, sit) - pi) * 2.5 * h; bk += (0 - bk) * 6 * h;
       p[0] += Math.sin(hd) * V * h; p[2] -= Math.cos(hd) * V * h;
       const ng = this.world.height(p[0], p[2]);
       if (V > s.vStall * 1.02 && (pi > 3 * DEG || V > s.vStall * 1.5)) { this.ground = false; this.air = 0; v[1] = 1.5; } else v[1] = (ng - gy) / h;

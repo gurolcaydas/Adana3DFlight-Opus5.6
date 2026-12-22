@@ -27,6 +27,7 @@ h1{font-size:clamp(40px,7.4vw,104px);line-height:.9;font-weight:800;font-stretch
 .planes button em{display:block;font-style:normal;font-size:13.5px;margin-top:7px;font-variant-numeric:tabular-nums}
 .planes button:hover b{color:var(--or2)}.planes button[aria-checked=true]{border-top-color:var(--or)}
 .planes button:not([aria-checked=true])>*{opacity:.72}
+.planes.busy [aria-checked=true] span::after{content:", yükleniyor"}
 .opts{display:flex;gap:14px 28px;align-items:end;flex-wrap:wrap;padding:14px 0 8px}
 fieldset{border:0;padding:0;min-width:0}legend{font-size:13px;color:var(--mut);padding:0;margin-bottom:5px}
 .seg{display:flex;border:1.5px solid var(--ink)}.seg button{background:none;border:0;padding:9px 16px;font-weight:600;min-height:42px}.seg button+button{border-left:1.5px solid var(--ink)}.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper)}

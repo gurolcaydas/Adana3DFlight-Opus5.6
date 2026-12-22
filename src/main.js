@@ -4,6 +4,7 @@ import { U, skyMaterial } from './shaders.js';
 import { Aircraft, euler } from './physics.js';
 import { SPECS, ORDER, FLEET } from './specs.js';
 import { PlaneModel } from './planes.js';
+import { loadPlane } from './ucak.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
 import { Sound } from './audio.js';
@@ -31,14 +32,17 @@ async function boot() {
   if (qname !== 'low') post = new Post(renderer); scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(58, 1, 1, 160000); world = new World(scene, renderer, qname); sim.world = world; sim.scene = scene; sim.cam = cam; sim.renderer = renderer;
   await Promise.all([world.load((v) => { $('loadbar').style.width = v * 100 + '%'; if (v > 0.9) $('loadtxt').textContent = 'Şehir kuruluyor'; }), document.fonts.load('700 20px Archivo', 'AaŞşİı')]);
   hud = new Hud(world); fx = new Effects(scene); input = new Input(action); input.invert = !!store.get('inv'); if (touch) { $('touch').hidden = false; input.bindTouch($('touch')); }
-  sound.on = store.get('snd') !== false; bindUi(); resize(); addEventListener('resize', resize); world.weather.setWind(opt.wind, true); world.weather.set(opt.weather, true); world.setHour(P.has('hour') ? +P.get('hour') : HOURS[opt.time], true); opt.time = world.timeName; world.weather.onThunder = (d) => state !== 'pause' && sound.burst(90, 2.2 - d * 0.4, 2.6); dir = new Director(world); setPlane(opt.plane); world.requestTiles(400, 600); toMenu(); document.body.classList.remove('loading');
+  sound.on = store.get('snd') !== false; bindUi(); resize(); addEventListener('resize', resize); world.weather.setWind(opt.wind, true); world.weather.set(opt.weather, true); world.setHour(P.has('hour') ? +P.get('hour') : HOURS[opt.time], true); opt.time = world.timeName; world.weather.onThunder = (d) => state !== 'pause' && sound.burst(90, 2.2 - d * 0.4, 2.6); dir = new Director(world); setPlane(opt.plane); await model.ready; world.requestTiles(400, 600); toMenu(); document.body.classList.remove('loading');
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'fly') pause(true); }); if (P.has('fly')) startFlight(); if (sim.auto) requestAnimationFrame(loop);
 }
 function envMap() { // gökyüzü yansıması: saat ve hava oturunca bir kez üretilip saklanır
   const W = world.weather, k = world.timeName + (W.now.cover > 0.5 ? '-kapalı' : ''), still = Math.abs(world.hour - world.hourTarget) < 0.02 && !W.changed; if (env[k] || (!still && env.last)) return (env.last = env[k] || env.last);
   const g = new THREE.PMREMGenerator(renderer), s = new THREE.Scene(), n = world.night > 0.5, sk = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMaterial()); s.add(sk, new THREE.Mesh(new THREE.CircleGeometry(49, 24).rotateX(-Math.PI / 2).translate(0, -4, 0), new THREE.MeshBasicMaterial({ color: n ? 0x1a1410 : k[1] === 'u' ? 0x4a3a30 : 0x6f6552 }))); env[k] = g.fromScene(s, 0.02, 0.1, 100).texture; g.dispose(); return (env.last = env[k]);
 }
-function setPlane(id) { opt.plane = id; model?.dispose(); model = new PlaneModel(id); scene.add(model.group); ac = new Aircraft(SPECS[id], world, opt.mode); sim.ac = ac; sim.model = model; }
+function setPlane(id) {
+  opt.plane = id; model?.dispose(); const m = (model = new PlaneModel(id)), wait = setTimeout(() => m === model && $('planes').classList.add('busy'), 200); m.ready.catch((e) => { console.error(e); if (m === model) toast('Uçak modeli indirilemedi, bağlantını denetle', 5000); }).finally(() => { clearTimeout(wait); if (m === model) $('planes').classList.remove('busy'); });
+  scene.add(model.group); ac = new Aircraft(SPECS[id], world, opt.mode); sim.ac = ac; sim.model = model;
+}
 
 // ---------- başlangıç noktaları ----------
 function spawn() {
@@ -106,7 +110,7 @@ function showShot(f) { const m = $('sh-m'), img = f.type.startsWith('image'), e 
 function bindUi() {
   $('planes').innerHTML = ORDER.map((id) => { const s = SPECS[id]; return `<button role="radio" data-id="${id}"><b>${s.name}</b><span>${s.role}</span><em>${Math.round(s.vCruise * 3.6)} km/sa seyir, ${(s.mass / 1000).toFixed(1).replace('.', ',')} ton</em></button>`; }).join('');
   const choose = (id) => { setPlane(id); ac.gearPos = ac.spec.retract ? 0 : 1; syncUi(); }; $('planes').onclick = (e) => { const b = e.target.closest('button'); if (b) choose(b.dataset.id); };
-  $('fleet').innerHTML = Object.keys(FLEET).map((g) => `<button role="tab" data-g="${g}">${g}</button>`).join(''); $('fleet').onclick = (e) => { const g = e.target.dataset?.g; if (g && !FLEET[g].includes(opt.plane)) choose(FLEET[g][0]); };
+  $('planes').onpointerover = (e) => { const b = e.target.closest('button'); if (b && !touch) loadPlane(b.dataset.id).catch(() => {}); }; $('fleet').innerHTML = Object.keys(FLEET).map((g) => `<button role="tab" data-g="${g}">${g}</button>`).join(''); $('fleet').onclick = (e) => { const g = e.target.dataset?.g; if (g && !FLEET[g].includes(opt.plane)) choose(FLEET[g][0]); };
   $('o-time').onclick = (e) => e.target.dataset?.v && setTime(e.target.dataset.v); $('o-mode').onclick = (e) => { const v = e.target.dataset?.v; if (v) { opt.mode = v; syncUi(); } };
   document.querySelectorAll('select[data-k]').forEach((q) => (q.onchange = () => (q.dataset.k === 'start' ? (opt.start = q.value) : setEnv(q.dataset.k, q.value))));
   $('go').onclick = () => startFlight(); $('pausebtn').onclick = () => pause(true); $('p-resume').onclick = () => pause(false); $('p-restart').onclick = () => startFlight(); $('p-menu').onclick = toMenu; $('mini').onclick = () => action('map'); $('mapclose').onclick = () => action('map'); $('mapvarda').onclick = () => { const o = opt.start; opt.start = 'varda'; const at = spawn(); opt.start = o; startFlight(at); }; $('p-replay').onclick = openReplay; $('p-photo').onclick = openPhoto;
