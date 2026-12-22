@@ -85,4 +85,4 @@ export class Detail {
     L.sort((a, b) => a[0] - b[0]); for (const [, a, b, x, z] of L.slice(0, quota)) { this.cells.set(a + ',' + b, { x, z }); this.w.worker.postMessage({ type: 'detail', i: a, j: b }); }
   }
 }
-export const CARGLOSS = `{vec3 V=normalize(vWp-cameraPosition),N=normalize(cross(dFdx(vWp),dFdy(vWp))),R=reflect(V,N); float f=.04+.5*pow(1.-abs(dot(V,N)),4.); outgoingLight+=mix(uHorizon,uZenith,max(R.y,0.))*f+uSunCol*pow(max(dot(R,uSun),0.),120.)*3.*(1.-uNight); }`;
+export const CARGLOSS = `{vec3 V=normalize(vWp-cameraPosition),N=normalize(cross(dFdx(vWp),dFdy(vWp))),R=reflect(V,N); float f=.04+.5*pow(1.-abs(dot(V,N)),4.); outgoingLight+=mix(uHorizon,uZenith,max(R.y,0.))*f+uSunCol*pow(max(dot(R,uSun),0.),120.)*3.*(1.-uNight)*(1.-uWx.x); }`;

@@ -14,7 +14,7 @@
 <canvas id="view" aria-label="3D uçuş görünümü"></canvas>
 <canvas id="hud" aria-hidden="true"></canvas>
 
-<div id="load"><strong>Adana hazırlanıyor</strong><div class="track"><i id="loadbar"></i></div><p id="loadtxt">Harita indiriliyor (yaklaşık 14 MB)</p></div>
+<div id="load"><strong>Adana hazırlanıyor</strong><div class="track"><i id="loadbar"></i></div><p id="loadtxt">Harita indiriliyor (yaklaşık 15 MB)</p></div>
 
 <main id="menu" hidden>
   <header>
@@ -24,9 +24,11 @@
   <section class="deck">
     <div class="planes" id="planes" role="radiogroup" aria-label="Uçak"></div>
     <div class="opts">
-      <fieldset><legend>Zaman</legend><div class="seg" id="o-time"><button data-v="day">Gündüz</button><button data-v="night">Gece</button></div></fieldset>
+      <fieldset><legend>Zaman</legend><div class="seg" id="o-time"><button data-v="day">Gündüz</button><button data-v="dusk">Gün batımı</button><button data-v="night">Gece</button></div></fieldset>
+      <fieldset><legend>Hava</legend><select id="o-wx" data-k="weather"><option value="clear">Açık</option><option value="cloudy">Bulutlu</option><option value="fog">Sisli</option><option value="rain">Yağmurlu</option></select></fieldset>
+      <fieldset><legend>Rüzgâr</legend><select id="o-wind" data-k="wind"><option value="none">Yok</option><option value="light">Hafif</option><option value="strong">Kuvvetli</option></select></fieldset>
       <fieldset><legend>Uçuş</legend><div class="seg" id="o-mode"><button data-v="easy">Kolay</button><button data-v="real">Gerçekçi</button></div></fieldset>
-      <fieldset><legend>Başlangıç</legend><div class="seg" id="o-start"><button data-v="air">Havada</button><button data-v="sakirpasa">Şakirpaşa</button><button data-v="incirlik">İncirlik</button></div></fieldset>
+      <fieldset><legend>Başlangıç</legend><select id="o-start" data-k="start"><option value="air">Şehrin üstünde</option><option value="sakirpasa">Şakirpaşa pisti</option><option value="incirlik">İncirlik pisti</option><option value="varda">Varda Köprüsü</option></select></fieldset>
       <button id="go">Uçuşa başla</button>
     </div>
     <p class="hint" id="modehint"></p>
@@ -41,18 +43,20 @@
   <button id="pausebtn" aria-label="Duraklat">II</button>
   <div id="touch" hidden>
     <div id="thr"><i></i><b></b></div><div id="stick"><i></i></div>
-    <div class="tb"><button data-a="cam">Kamera</button><button data-a="smoke">Duman</button><button data-a="flaps" class="real">Flap</button><button data-a="gear" class="real">Teker</button><button data-h="brake">Fren</button><button data-h="yl" class="real">◀ Pedal</button><button data-h="yr" class="real">Pedal ▶</button></div>
+    <div class="tb"><button data-a="cam">Kamera</button><button data-a="smoke">Duman</button><button data-a="photo">Fotoğraf</button><button data-a="replay">Tekrar</button><button data-a="flaps" class="real">Flap</button><button data-a="gear" class="real">Teker</button><button data-h="brake">Fren</button><button data-h="yl" class="real">◀ Pedal</button><button data-h="yr" class="real">Pedal ▶</button></div>
   </div>
 </div>
 
-<div id="bigmap" hidden><canvas id="map"></canvas><p>Bir noktaya dokun, uçuşa oradan devam et. Kapatmak için M.</p><button id="mapclose">Kapat</button></div>
+<div id="bigmap" hidden><canvas id="map"></canvas><p>Bir noktaya dokun, uçuşa oradan devam et. Kapatmak için M.</p><div id="mapbtns"><button id="mapvarda">Varda Köprüsü'ne git</button><button id="mapclose">Kapat</button></div></div>
 
 <div id="pause" class="sheet" hidden>
   <div class="card">
     <h2 id="ptitle">Duraklatıldı</h2><p id="ptext"></p>
-    <div class="row"><button class="primary" id="p-resume">Devam et</button><button id="p-restart">Yeniden başla</button><button id="p-menu">Uçak seçimi</button></div>
+    <div class="row"><button class="primary" id="p-resume">Devam et</button><button id="p-restart">Yeniden başla</button><button id="p-replay">Tekrar izle</button><button id="p-photo">Fotoğraf</button><button id="p-menu">Uçak seçimi</button></div>
     <div class="sets">
-      <label><input type="checkbox" id="s-night"> Gece</label>
+      <label class="wide">Saat <input type="range" id="s-hour" min="0" max="23.75" step="0.25"><output id="s-hourv"></output></label>
+      <label>Hava <select id="s-wx" data-k="weather"><option value="clear">Açık</option><option value="cloudy">Bulutlu</option><option value="fog">Sisli</option><option value="rain">Yağmurlu</option></select></label>
+      <label>Rüzgâr <select id="s-wind" data-k="wind"><option value="none">Yok</option><option value="light">Hafif</option><option value="strong">Kuvvetli</option></select></label>
       <label><input type="checkbox" id="s-real"> Gerçekçi dinamik</label>
       <label><input type="checkbox" id="s-inv"> Yukarı ok burnu kaldırsın</label>
       <label><input type="checkbox" id="s-snd"> Ses</label>
@@ -60,11 +64,21 @@
     </div>
     <dl class="help">
       <div><dt>↑ ↓ ← →</dt><dd>Lövye: ↓ burnu kaldırır</dd></div><div><dt>W S</dt><dd>Gaz artır, azalt</dd></div><div><dt>A D</dt><dd>Pedal (dümen)</dd></div><div><dt>Boşluk</dt><dd>Fren</dd></div>
-      <div><dt>F / G</dt><dd>Flap / iniş takımı</dd></div><div><dt>C</dt><dd>Kamera</dd></div><div><dt>N</dt><dd>Gece, gündüz</dd></div><div><dt>M</dt><dd>Harita, ışınlan</dd></div><div><dt>X</dt><dd>Duman, ilaçlama</dd></div><div><dt>R / Esc</dt><dd>Yeniden başla / duraklat</dd></div>
+      <div><dt>F / G</dt><dd>Flap / iniş takımı</dd></div><div><dt>C</dt><dd>Kamera</dd></div><div><dt>N</dt><dd>Gündüz, gün batımı, gece</dd></div><div><dt>T</dt><dd>Uçuşu tekrar izle</dd></div><div><dt>O</dt><dd>Fotoğraf modu</dd></div><div><dt>M</dt><dd>Harita, ışınlan</dd></div><div><dt>X</dt><dd>Duman, ilaçlama</dd></div><div><dt>R / Esc</dt><dd>Yeniden başla / duraklat</dd></div>
     </dl>
-    <p class="src">Binalar ve yollar: © OpenStreetMap katkıcıları, Microsoft, Overture Maps (ODbL). Uydu görüntüsü: değiştirilmiş Copernicus Sentinel verisi 2026. Yükseklik: SRTM, Terrain Tiles. Merkezdeki bina yükseklikleri Maxar Open Data (CC BY-NC 4.0) görüntüleriyle ölçüldü, kalanların çoğu tahmindir. Seyrüsefer için kullanılamaz.</p>
+    <p class="src">Binalar ve yollar: © OpenStreetMap katkıcıları, Microsoft, Overture Maps (ODbL). Uydu görüntüsü: değiştirilmiş Copernicus Sentinel verisi 2026. Yükseklik: SRTM, Terrain Tiles. Merkezdeki bina yükseklikleri Maxar Open Data (CC BY-NC 4.0) görüntüleriyle ölçüldü, batı ve kuzeydekiler Sentinel-2 gölgelerinden hesaplandı, kalanı tahmindir. Seyrüsefer için kullanılamaz.</p>
   </div>
 </div>
+<div id="rep" class="bar" hidden>
+  <button id="r-play" aria-label="Oynat veya durdur">❚❚</button><input type="range" id="r-t" min="0" max="1" step="0.001" aria-label="Zaman"><output id="r-tv"></output>
+  <label>Kamera <select id="r-cam"></select></label><label>Hız <select id="r-sp"><option value="0.25">¼</option><option value="0.5">½</option><option value="1" selected>1</option><option value="2">2</option></select></label>
+  <button id="r-photo">Fotoğraf</button><button id="r-vid">Video kaydet</button><button id="r-close">Kapat</button>
+</div>
+<div id="pho" class="bar" hidden>
+  <label>Yakınlık <input type="range" id="f-zoom" min="0" max="1" step="0.01"></label><label>Eğim <input type="range" id="f-roll" min="-30" max="30" step="1"></label><label>Saat <input type="range" id="f-hour" min="0" max="23.75" step="0.25"></label><label><input type="checkbox" id="f-plane" checked> Uçak</label>
+  <button class="primary" id="f-snap">Fotoğrafı çek</button><button id="f-close">Kapat</button><p id="f-hint">Sürükle: döndür. Tekerlek: uzaklaş. W A S D: kaydır.</p>
+</div>
+<div id="shot" class="sheet" hidden><div class="card"><h2 id="sh-t">Fotoğraf hazır</h2><div id="sh-m"></div><div class="row"><button class="primary" id="sh-share">Paylaş</button><button id="sh-dl">İndir</button><button id="sh-x">Kapat</button></div></div></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

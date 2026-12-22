@@ -20,7 +20,7 @@ function integrateQ(q, w, dt) { // w gövde ekseninde
 const density = (h) => 1.225 * Math.exp(-Math.max(h, 0) / 9200);
 
 export class Aircraft {
-  /** world: { height(x,z), isWater(x,z), hit(x,y,z) } */
+  /** world: { height(x,z), isWater(x,z), hit(x,y,z), wind?, rough? } */
   constructor(spec, world, mode = 'easy') {
     this.spec = spec; this.world = world; this.mode = mode;
     this.pos = [0, 0, 0]; this.vel = [0, 0, 0]; this.q = [0, 0, 0, 1]; this.w = [0, 0, 0];
@@ -44,7 +44,7 @@ export class Aircraft {
       const V = s.vCruise, rho = density(alt), qS = 0.5 * rho * V * V * s.S;
       const a = (s.mass * G / qS - s.CL0) / s.CLa;
       this.q = euler(heading, this.mode === 'easy' ? 0 : a, 0); this.pos = [x, alt, z];
-      this.vel = [Math.sin(heading) * V, 0, -Math.cos(heading) * V];
+      const W = this.mode === 'real' && w.wind ? w.wind : [0, 0, 0]; this.vel = [Math.sin(heading) * V + W[0], 0, -Math.cos(heading) * V + W[2]];
       this.trim = clamp((-s.Cma * a) / s.Cmde / this.authority(V) / 0.42, -0.9, 0.9);
       const CL = s.mass * G / qS, D = qS * (s.CD0 + s.k * CL * CL + (s.retract ? 0 : s.CDg));
       this.throttle = this.engine = clamp(this.mode === 'easy' ? (V - s.vStall * 0.75) / (s.vMax * 0.92 - s.vStall * 0.75) : this.throttleFor(D, V, rho), 0, 1);
@@ -63,6 +63,10 @@ export class Aircraft {
   get pitch() { return Math.asin(clamp(rot(this.q, [0, 0, -1])[1], -1, 1)); }
   get bank() { const r = rot(this.q, [1, 0, 0]), u = rot(this.q, [0, 1, 0]); return Math.atan2(-r[1], u[1]); }
   get speed() { return Math.hypot(...this.vel); }
+  /** Yere yakın sürtünmeyle azalan rüzgâr */
+  windAt() { const w = this.world.wind; if (!w) return [0, 0, 0]; const k = clamp(0.45 + this.agl / 90, 0.45, 1); return [w[0] * k, 0, w[2] * k]; }
+  /** Havaya göre hız: gerçekçi modda gösterge bunu okur */
+  get airspeed() { if (this.mode === 'easy') return this.speed; const w = this.windAt(), v = this.vel; return Math.hypot(v[0] - w[0], v[1], v[2] - w[2]); }
   get agl() { return this.pos[1] - this.world.height(this.pos[0], this.pos[2]); }
 
   update(dt, input) {
@@ -112,7 +116,8 @@ export class Aircraft {
       V += clamp((target - V) * 0.35 - G * 0.35 * Math.sin(pi) - (this.brake ? 5 : 0), -9, s.vMax / 16) * h; V = Math.max(V, 6);
       const sink = (1 - lift) * 9; const vy = V * Math.sin(pi) - sink;
       const c = V * Math.cos(pi); v[0] = Math.sin(hd) * c; v[2] = -Math.cos(hd) * c; v[1] += (vy - v[1]) * 6 * h;
-      p[0] += v[0] * h; p[1] += v[1] * h; p[2] += v[2] * h;
+      const W = this.windAt(), ro = Math.max(0, (this.world.rough ?? 0.55) - 0.55) * clamp(alt / 80, 0, 1), t = this.time; // rüzgâr sürükler, türbülans hafifçe sallar
+      bk += ro * 0.05 * Math.sin(t * 1.9) * Math.sin(t * 0.7) * h * 3; p[0] += (v[0] + W[0] * 0.6) * h; p[1] += (v[1] + ro * 0.7 * Math.sin(t * 2.3) * Math.sin(t * 0.9)) * h; p[2] += (v[2] + W[2] * 0.6) * h;
       const ng = this.world.height(p[0], p[2]) + legs;
       if (p[1] <= ng) {
         const slope = (ng - gy - legs) / h, sr = v[1] - slope * 0.9;
@@ -131,8 +136,8 @@ export class Aircraft {
   // ---------- Gerçekçi: 6 serbestlik dereceli, katsayı tabanlı aerodinamik ----------
   stepReal(h) {
     const s = this.spec, p = this.pos, v = this.vel, w = this.w, rho = density(p[1]);
-    const t = this.time, gust = this.ground ? 0 : clamp(this.agl / 60, 0, 1) * 0.55;
-    const air = [v[0] - gust * Math.sin(t * 0.83 + p[0] * 0.004), v[1] - gust * 0.9 * Math.sin(t * 1.31 + p[2] * 0.006) * Math.sin(t * 0.37), v[2] - gust * Math.sin(t * 0.71)];
+    const t = this.time, gust = this.ground ? 0 : clamp(this.agl / 60, 0, 1) * (this.world.rough ?? 0.55), W = this.windAt();
+    const air = [v[0] - W[0] - gust * Math.sin(t * 0.83 + p[0] * 0.004), v[1] - gust * 0.9 * Math.sin(t * 1.31 + p[2] * 0.006) * Math.sin(t * 0.37), v[2] - W[2] - gust * Math.sin(t * 0.71)];
     const vb = unrot(this.q, air), V = Math.max(Math.hypot(...vb), 0.1), u = -vb[2];
     const al = Math.atan2(-vb[1], Math.abs(u) < 0.5 && V < 3 ? 3 : u), be = Math.asin(clamp(vb[0] / V, -1, 1));
     this.alpha = al;

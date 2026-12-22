@@ -2,9 +2,9 @@ const down = new Set();
 export class Input {
   constructor(on) { // on(eylem)
     this.invert = false; this.stick = { x: 0, y: 0 }; this.held = {}; this.throttleSet = null; this.kp = 0; this.kr = 0;
-    const map = { KeyF: 'flaps', KeyG: 'gear', KeyC: 'cam', KeyN: 'night', KeyM: 'map', KeyR: 'restart', KeyP: 'pause', Escape: 'pause', KeyH: 'pause', KeyX: 'smoke', Enter: 'enter' };
+    const map = { KeyF: 'flaps', KeyG: 'gear', KeyC: 'cam', KeyN: 'night', KeyM: 'map', KeyR: 'restart', KeyP: 'pause', Escape: 'pause', KeyH: 'pause', KeyX: 'smoke', KeyT: 'replay', KeyO: 'photo', Enter: 'enter' };
     addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (/^(Arrow|Space)/.test(e.code) && this.active) e.preventDefault(); if (/INPUT|SELECT/.test(e.target.tagName) && e.code !== 'Escape') return; if (!e.repeat && map[e.code]) on(map[e.code], e); down.add(e.code); });
-    addEventListener('keyup', (e) => down.delete(e.code)); addEventListener('blur', () => down.clear());
+    this.down = down; addEventListener('keyup', (e) => down.delete(e.code)); addEventListener('blur', () => down.clear());
     this.pads = {}; this.last = [];
     this.on = on;
   }

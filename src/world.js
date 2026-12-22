@@ -3,15 +3,16 @@ import { Terrain, X0, X1, Z0, Z1, CELL, TILE, R, NX, NZ } from './terrain.js';
 import { U, terrainMaterial, buildingMaterial, roadMaterial, runwayMaterial, lightMaterial, skyMaterial, cloudMaterial, patch } from './shaders.js';
 import { Detail, merge, carGeometry, CARGLOSS } from './detail.js';
 import { buildLandmarks, landmarkHit } from './landmarks.js';
+import { Weather, sunAt, palette, MOON, HOURS, timeName } from './weather.js';
+import { Varda } from './varda.js';
+import { Life } from './life.js';
 
 const V3 = THREE.Vector3, lerp = THREE.MathUtils.lerp;
 export const QUALITY = {
-  low: { keep: 0.5, near: 1200, view: 7000, trees: 1500, treeNear: 260, detail: { box: 0, small: 0, heat: 450, cars: 260 }, foot: 1024, cars: 120, shadow: 0, tex: 2048, px: 1, mp: 1.6, lampStep: 3 },
-  medium: { keep: 0.85, near: 2200, view: 12000, trees: 3400, treeNear: 480, detail: { box: 520, small: 200, heat: 1100, cars: 620 }, foot: 2048, cars: 300, shadow: 2048, tex: 4096, px: 1.5, mp: 2.1, lampStep: 1 },
-  high: { keep: 1, near: 3500, view: 18000, trees: 6500, treeNear: 800, detail: { box: 900, small: 380, heat: 1700, cars: 1000 }, foot: 2048, cars: 500, shadow: 4096, tex: 4096, px: 2, mp: 4.2, lampStep: 1 },
+  low: { keep: 0.5, near: 1200, view: 7000, trees: 1500, treeNear: 260, detail: { box: 0, small: 0, heat: 450, cars: 260 }, foot: 1024, cars: 150, far: 0.35, rain: 1200, boats: 0.5, shadow: 0, tex: 2048, px: 1, mp: 1.6, lampStep: 3 },
+  medium: { keep: 0.85, near: 2200, view: 12000, trees: 3400, treeNear: 480, detail: { box: 520, small: 200, heat: 1100, cars: 620 }, foot: 2048, cars: 420, far: 1, rain: 3200, boats: 1, shadow: 2048, tex: 4096, px: 1.5, mp: 2.1, lampStep: 1 },
+  high: { keep: 1, near: 3500, view: 18000, trees: 6500, treeNear: 800, detail: { box: 900, small: 380, heat: 1700, cars: 1000 }, foot: 2048, cars: 700, far: 1, rain: 5000, boats: 1, shadow: 4096, tex: 4096, px: 2, mp: 4.2, lampStep: 1 },
 };
-const DAY = { sun: [-0.66, 0.56, 0.50], sunCol: [1.0, 0.87, 0.70], sunI: 4.4, hemi: [0.56, 0.72, 1.0], hemiG: [0.42, 0.35, 0.26], hemiI: 1.45, horizon: [0.56, 0.68, 0.80], zenith: [0.055, 0.17, 0.46], fog: 2.1e-5 };
-const NIGHT = { sun: [0.55, 0.62, 0.56], sunCol: [0.55, 0.68, 1.0], sunI: 0.38, hemi: [0.16, 0.22, 0.40], hemiG: [0.12, 0.09, 0.07], hemiI: 0.75, horizon: [0.020, 0.026, 0.045], zenith: [0.0035, 0.006, 0.017], fog: 3.2e-5 };
 
 async function gunzip(res) { return new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); }
 async function fetchBin(url) {
@@ -36,27 +37,27 @@ function noiseTexture() {
 }
 
 export class World {
-  constructor(scene, renderer, qualityName) { this.scene = scene; this.renderer = renderer; this.q = QUALITY[qualityName]; this.night = 0; this.nightTarget = 0; this.tiles = []; this.roads = []; this.trees = []; this.ready = 0; this.total = 1; this.focus = new V3(); }
+  constructor(scene, renderer, qualityName) { this.scene = scene; this.renderer = renderer; this.q = QUALITY[qualityName]; this.night = 0; this.hour = this.hourTarget = HOURS.day; this.tiles = []; this.roads = []; this.trees = []; this.ready = 0; this.total = 1; this.focus = new V3(); }
 
   async load(progress) {
-    const files = ['terrain.bin', 'buildings.bin', 'roads.bin', 'trees.bin', 'city.webp', 'mask.webp', 'region.webp', 'world.json', 'cover.webp'], wt = [5, 36, 5, 15, 28, 6, 33, 1, 1]; let done = 0;
-    const T = this.q.tex, tick = (i) => (v) => { done += wt[i]; progress(done / 140); return v; }, d = (f) => 'data/' + f;
-    const [ter, bld, rds, tre, city, mask, region, info, cover] = await Promise.all([
-      ...files.slice(0, 4).map((f, i) => fetchBin(d(f)).then(tick(i))), fetchImage(d(files[4]), T).then(tick(4)), fetchImage(d(files[5]), Math.min(T, 4096)).then(tick(5)), fetchImage(d(files[6]), Math.min(T, 4096)).then(tick(6)), fetch(d(files[7])).then((r) => r.json()).then(tick(7)), fetchImage(d(files[8]), Math.min(T, 4096)).then(tick(8))]);
+    const files = ['terrain.bin', 'buildings.bin', 'roads.bin', 'trees.bin', 'city.webp', 'mask.webp', 'region.webp', 'world.json', 'cover.webp', 'varda.bin', 'varda.webp'], wt = [5, 36, 5, 15, 28, 6, 33, 1, 1, 5, 2]; let done = 0;
+    const T = this.q.tex, tick = (i) => (v) => { done += wt[i]; progress(done / 147); return v; }, d = (f) => 'data/' + f;
+    const [ter, bld, rds, tre, city, mask, region, info, cover, vbin, vimg] = await Promise.all([
+      ...files.slice(0, 4).map((f, i) => fetchBin(d(f)).then(tick(i))), fetchImage(d(files[4]), T).then(tick(4)), fetchImage(d(files[5]), Math.min(T, 4096)).then(tick(5)), fetchImage(d(files[6]), Math.min(T, 4096)).then(tick(6)), fetch(d(files[7])).then((r) => r.json()).then(tick(7)), fetchImage(d(files[8]), Math.min(T, 4096)).then(tick(8)), fetchBin(d(files[9])).then(tick(9)), fetchImage(d(files[10]), 1024).then(tick(10))]);
     this.info = info; this.terrain = new Terrain(ter); this.bld = bld; this.cityImage = city;
     // su ve ışık haritasının işlemci kopyası
     const mw = (this.mw = 2048), mh = (this.mh = 1635), cv = new OffscreenCanvas(mw, mh), cx = cv.getContext('2d', { willReadFrequently: true }); cx.drawImage(mask, 0, 0, mw, mh);
     const px = cx.getImageData(0, 0, mw, mh).data; this.water = new Uint8Array(mw * mh); for (let i = 0; i < mw * mh; i++) this.water[i] = px[i * 4];
     const tex = (im, srgb) => { const t = new THREE.Texture(im); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return t; };
     U.uCity.value = tex(city, true); U.uMask.value = tex(mask, false); U.uRegion.value = tex(region, true); U.uCover.value = tex(cover, false); U.uNoise.value = noiseTexture();
-    this.buildFoot(); this.buildSky(); this.buildTerrain(); this.buildAirports(); this.buildTrees(tre); this.landmarks = buildLandmarks(this);
+    this.varda = new Varda(this, vbin, tex(vimg, true)); this.buildFoot(); this.buildSky(); this.buildTerrain(); this.varda.build(); this.buildAirports(); this.buildTrees(tre); this.varda.trees(); this.landmarks = buildLandmarks(this);
     this.initGrid(); progress(0.92);
     await new Promise((res, rej) => {
       const w = (this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' })); w.onerror = (e) => rej(new Error('worker: ' + (e.message || 'yüklenemedi')));
       w.onmessage = ({ data: m }) => { if (m.type === 'roads') { this.addRoads(m); res(); } else if (m.type === 'tile') { this.ready++; if (!m.empty) this.addTile(m); } else if (m.type === 'detail') this.detail.receive(m); };
       w.postMessage({ type: 'init', terrain: ter, buildings: bld, roads: rds, keep: this.q.keep });
     });
-    this.detail = new Detail(this, this.q.detail); progress(1);
+    this.detail = new Detail(this, this.q.detail); this.life = new Life(this); progress(1);
   }
   /** Binlerce karo ve ağaç öbeği sahnede durmaz; her karede yalnızca görünenler `dyn` grubuna konur */
   reg(o) { if (!this.dyn) { this.dyn = new THREE.Group(); this.dyn.matrixAutoUpdate = false; this.scene.add(this.dyn); } o.parent = this.dyn; o.updateMatrix(); o.updateMatrixWorld(true); o.matrixWorldAutoUpdate = false; }
@@ -82,7 +83,7 @@ export class World {
     }
   }
   hit(x, y, z) {
-    if (!this.terrain.inCity(x, z) || y > this.terrain.cityHeight(x, z) + 130) return false;
+    if (this.varda.hit(x, y, z)) return true; if (!this.terrain.inCity(x, z) || y > this.terrain.cityHeight(x, z) + 130) return false;
     const tx = Math.floor((x - X0) / TILE), tz = Math.floor((z - Z0) / TILE); for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) this.gridTile(tx + i, tz + j);
     for (const b of this.grid.get((Math.floor(x / 50) + 1000) * 4000 + Math.floor(z / 50) + 1000) || []) {
       if (y > b.top || x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue; const lx = (x - b.ox) * 10, lz = (z - b.oz) * 10; let inside = false;
@@ -100,14 +101,21 @@ export class World {
     let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), O = [], S = [];
     for (let c = 0; c < 54; c++) { const a = rnd() * 6.28, r = 3000 + Math.sqrt(rnd()) * 33000, cx = Math.cos(a) * r, cz = Math.sin(a) * r, y = 1900 + rnd() * 700, w = 350 + rnd() * 900; const nb = 14 + (w / 60 | 0), tall = 0.35 + rnd() * 0.5; for (let i = 0; i < nb; i++) { const q = rnd() * 6.28, d = Math.sqrt(rnd()) * w, h = (1 - (d / w) ** 2) * w * tall * rnd(); O.push(cx + Math.cos(q) * d, y + h, cz + Math.sin(q) * d * 0.7, 300 + rnd() * 460 * (1 - d / w * 0.5)); S.push(rnd() * 6.28, h / (w * tall)); } }
     const g = new THREE.InstancedBufferGeometry().copy(new THREE.PlaneGeometry(1, 1)); g.setAttribute('aO', new THREE.InstancedBufferAttribute(new Float32Array(O), 4)); g.setAttribute('aS', new THREE.InstancedBufferAttribute(new Float32Array(S), 2)); g.instanceCount = S.length / 2;
-    this.clouds = new THREE.Mesh(g, cloudMaterial()); this.clouds.frustumCulled = false; this.clouds.renderOrder = 5; s.add(this.clouds); this.applyNight(0);
+    this.clouds = new THREE.Mesh(g, cloudMaterial()); this.clouds.frustumCulled = false; this.clouds.renderOrder = 5; s.add(this.clouds); this.weather = new Weather(this); this.applyTime();
   }
-  applyNight(n) {
-    this.night = n; const c = (a, b, t) => t.setRGB(lerp(a[0], b[0], n), lerp(a[1], b[1], n), lerp(a[2], b[2], n)), dusk = Math.sin(n * Math.PI);
-    U.uNight.value = n; const a = n < 0.5 ? DAY : NIGHT; this.sunDir = new V3(...a.sun).normalize(); if (n < 0.5) this.sunDir.y -= n * 0.95, this.sunDir.normalize(); U.uSun.value.copy(this.sunDir);
-    c(DAY.sunCol, NIGHT.sunCol, U.uSunCol.value); U.uSunCol.value.g -= dusk * 0.25; c(DAY.horizon, NIGHT.horizon, U.uHorizon.value); U.uHorizon.value.r += dusk * 0.28; U.uHorizon.value.g += dusk * 0.06; c(DAY.zenith, NIGHT.zenith, U.uZenith.value);
-    this.sun.color.copy(U.uSunCol.value); this.sun.intensity = lerp(DAY.sunI, NIGHT.sunI, Math.min(1, n * 1.6)); c(DAY.hemi, NIGHT.hemi, this.hemi.color); c(DAY.hemiG, NIGHT.hemiG, this.hemi.groundColor); this.hemi.intensity = lerp(DAY.hemiI, NIGHT.hemiI, n);
-    this.scene.fog.color.copy(U.uHorizon.value); this.scene.fog.density = lerp(DAY.fog, NIGHT.fog, n) * 0.6; U.uHaze.value = lerp(DAY.fog, NIGHT.fog, n);
+  get wind() { return this.weather.wind; }
+  get rough() { return this.weather.now.rough + this.weather.speed * 0.09; }
+  /** Saati ayarlar; `instant` değilse gökyüzü birkaç saniyede oraya akar */
+  setHour(h, instant) { this.hourTarget = ((h % 24) + 24) % 24; if (instant) { this.hour = this.hourTarget; this.applyTime(); } }
+  get timeName() { return timeName(this.hourTarget); }
+  applyTime() {
+    const S = sunAt(this.hour), P = palette(S.el), W = this.weather.now, n = (this.night = P.night), moon = S.el < -3.5, cv = W.cover * W.cover, set = (a, t) => t.setRGB(...a);
+    U.uNight.value = n; this.sunDir = new V3(...(moon ? MOON : S.dir)); if (!moon) this.sunDir.y = Math.max(this.sunDir.y, 0.035); this.sunDir.normalize(); U.uSun.value.copy(this.sunDir);
+    set(P.sunCol, U.uSunCol.value); const gray = (a, k) => { const l = a[0] * 0.33 + a[1] * 0.45 + a[2] * 0.22; return a.map((v, i) => lerp(v, l * k * [0.98, 1, 1.04][i], cv * 0.85)); };
+    let hz = gray(P.horizon, 0.86), ze = gray(P.zenith, 1.9); const lit = n * W.fog * 9; hz = hz.map((v, i) => v + [0.075, 0.045, 0.022][i] * lit * 2 + [0.030, 0.022, 0.016][i] * cv * n); // şehir ışığı siste ve bulutta geri yansır
+    set(hz, U.uHorizon.value); set(ze, U.uZenith.value); const l = Math.hypot(S.dir[0], S.dir[2]) || 1; U.uDusk.value.set(S.dir[0] / l, 0, S.dir[2] / l, P.dusk * (1 - cv * 0.8) * (1 - Math.min(1, W.fog * 120)));
+    U.uHaze.value = P.fog * W.haze; U.uFog.value.set(W.fog, W.rain > 0.5 ? 700 : 95); U.uWx.value.set(W.cover, W.wet, W.rain);
+    this.sun.color.copy(U.uSunCol.value); this.sunBase = P.sunI; set(gray(P.hemi, 1.05), this.hemi.color); set(P.hemiG, this.hemi.groundColor); this.hemiBase = P.hemiI * (1 + cv * 0.25); this.scene.fog.color.copy(U.uHorizon.value);
   }
 
   // ---------- arazi ----------
@@ -122,18 +130,18 @@ export class World {
     }
     // Uzak arazi: şehir dikdörtgeninin kenarına tam oturan ızgara + dikiş eteği
     const axis = (a, b) => { const o = []; const step = 500, n0 = Math.round((a + R) / step), n1 = Math.round((R - b) / step), nm = Math.round((b - a) / 400); for (let i = 0; i < n0; i++) o.push(-R + ((a + R) * i) / n0); for (let i = 0; i <= nm; i++) o.push(a + ((b - a) * i) / nm); for (let i = 1; i <= n1; i++) o.push(b + ((R - b) * i) / n1); return o; };
-    const xs = axis(X0, X1), zs = axis(Z0, Z1), H = (x, z) => { const c = t.regionHeight(x, z), d = Math.max(X0 - x, x - X1, Z0 - z, z - Z1, 0); return d < 2500 ? lerp(t.cityHeight(x, z), c, d / 2500) : c; }, m2 = terrainMaterial(true), K = 64;
+    const xs = axis(X0, X1), zs = axis(Z0, Z1), H = (x, z) => { const c = t.regionHeight(x, z), d = Math.max(X0 - x, x - X1, Z0 - z, z - Z1, 0); return d < 2500 ? lerp(t.cityHeight(x, z), c, d / 2500) : c; }, m2 = terrainMaterial(true), K = 64; this.varda.fit(xs, zs, H);
     t.regionH = H; const inC = (x, z) => x > X0 - 1 && x < X1 + 1 && z > Z0 - 1 && z < Z1 + 1;
     for (let j0 = 0; j0 < zs.length - 1; j0 += K) for (let i0 = 0; i0 < xs.length - 1; i0 += K) {
       const i1 = Math.min(i0 + K, xs.length - 1), j1 = Math.min(j0 + K, zs.length - 1), w = i1 - i0 + 1, pos = [], nor = [], idx = [];
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { pos.push(xs[i], H(xs[i], zs[j]), zs[j]); nor.push(...nrm(H, xs[i], zs[j], 500)); }
-      for (let j = 0; j < j1 - j0; j++) for (let i = 0; i < w - 1; i++) { if (inC(xs[i0 + i], zs[j0 + j]) && inC(xs[i0 + i + 1], zs[j0 + j + 1])) continue; const a = j * w + i; idx.push(a, a + w, a + w + 1, a, a + w + 1, a + 1); }
+      for (let j = 0; j < j1 - j0; j++) for (let i = 0; i < w - 1; i++) { if (inC(xs[i0 + i], zs[j0 + j]) && inC(xs[i0 + i + 1], zs[j0 + j + 1])) continue; if (this.varda.hole(xs[i0 + i], zs[j0 + j]) && this.varda.hole(xs[i0 + i + 1], zs[j0 + j + 1])) continue; const a = j * w + i; idx.push(a, a + w, a + w + 1, a, a + w + 1, a + 1); }
       if (idx.length) mesh(pos, nor, idx, m2);
     }
     const sk = { p: [], n: [], i: [] }, edge = (ax, az, bx, bz) => { const L = Math.hypot(bx - ax, bz - az), n = L / CELL; for (let i = 0; i <= n; i++) { const x = ax + ((bx - ax) * i) / n, z = az + ((bz - az) * i) / n, y = t.cityHeight(x, z), b = sk.p.length / 3; sk.p.push(x, y, z, x, y - 60, z); sk.n.push(0, 1, 0, 0, 1, 0); if (i < n) sk.i.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); } };
     edge(X0, Z0, X1, Z0); edge(X1, Z0, X1, Z1); edge(X1, Z1, X0, Z1); edge(X0, Z1, X0, Z0); const ms = terrainMaterial(false); ms.side = THREE.DoubleSide; mesh(sk.p, sk.n, sk.i, ms);
     // Şehir dışında yükseklik sorgusu da ekrandaki yüzeyle aynı olsun
-    t.height = (x, z) => (t.inCity(x, z) ? t.cityHeight(x, z) : H(x, z));
+    t.height = (x, z) => (t.inCity(x, z) ? t.cityHeight(x, z) : this.varda.hole(x, z) ? this.varda.height(x, z) : H(x, z));
   }
 
   // ---------- binalar ve yollar ----------
@@ -188,6 +196,10 @@ export class World {
     mat.onBeforeCompile = (s) => { f(s); s.uniforms.uLeaf = { value: map }; s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n{ float ph=instanceMatrix[3].x+instanceMatrix[3].z; transformed.xz+=vec2(sin(uTime*1.3+ph),cos(uTime*1.1+ph*1.7))*.012*max(position.y-1.,0.); }\n#endif'); s.vertexShader = 'uniform float uTime;\n' + s.vertexShader; s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection=1.; vec3 normal=normalize(vNormal); vec3 nonPerturbedNormal=normal;'); };
     const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.45, side: THREE.DoubleSide });
     for (let i = 0; i < n; i++) { const x = d[i * 3] / 2, z = d[i * 3 + 1] / 2, k = Math.floor(x / 500) + ',' + Math.floor(z / 500) + ',' + d[i * 3 + 2]; let a = groups.get(k); if (!a) groups.set(k, (a = [])); a.push(x, z); }
+    this.treeKit = { near, far, mat, depth, rnd }; this.addTrees(groups);
+  }
+  addTrees(groups) {
+    const { near, far, mat, depth, rnd } = this.treeKit;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new V3(0, 1, 0), P = new V3(), S = new V3(), col = new THREE.Color();
     for (const [k, a] of groups) {
       const [gx, gz, ty] = k.split(',').map(Number), cnt = a.length / 2, m = new THREE.InstancedMesh(near[ty], mat, cnt), cx = (gx + 0.5) * 500, cz = (gz + 0.5) * 500, cy = this.terrain.height(cx, cz);
@@ -205,7 +217,7 @@ export class World {
   updateFoot(c) {
     const h = this.footH, now = performance.now(), F = this.footAt; if (F && Math.hypot(F.x - c.x, F.z - c.z) < h * 0.16 && !(this.footDirty && now - F.t > 700)) return; this.footDirty = false;
     const px = (2 * h) / this.q.foot, x = Math.round(c.x / px) * px, z = Math.round(c.z / px) * px, R = this.renderer, s = this.scene, cam = this.footCam; this.footAt = { x: c.x, z: c.z, t: now }; cam.position.set(x, 5000, z); cam.lookAt(x, 0, z); cam.updateMatrixWorld();
-    const old = R.getRenderTarget(), ac = R.autoClear, sh = R.shadowMap.autoUpdate, cc = R.getClearColor(new THREE.Color()), ca = R.getClearAlpha(), hide = [this.sky, this.clouds], keep = [];
+    const old = R.getRenderTarget(), ac = R.autoClear, sh = R.shadowMap.autoUpdate, cc = R.getClearColor(new THREE.Color()), ca = R.getClearAlpha(), hide = [this.sky, this.clouds, this.weather.deck, this.weather.rain], keep = [];
     for (const t of this.tiles) { keep.push(t.o.visible); t.o.visible = Math.abs(t.x - x) < h + 600 && Math.abs(t.z - z) < h + 600; } for (const t of this.trees) { t.o.visible = false; t.f.visible = Math.abs(t.x - x) < h + 300 && Math.abs(t.z - z) < h + 300; if (t.f.visible) t.f.count = t.n; }
     this.gather(); R.autoClear = false; const nu = R.shadowMap.needsUpdate; R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; R.setRenderTarget(this.foot); R.setClearColor(0x000000, 0); R.clear(); for (const k of [0, 1]) { cam.layers.set(k + 1); s.overrideMaterial = this.footMat[k]; R.render(s, cam); }
     s.overrideMaterial = null; R.setRenderTarget(old); R.setClearColor(cc, ca); R.autoClear = ac; R.shadowMap.autoUpdate = sh; R.shadowMap.needsUpdate = nu; this.tiles.forEach((t, i) => (t.o.visible = keep[i])); U.uFootR.value.set(x, z, h, 1);
@@ -213,7 +225,7 @@ export class World {
 
   // ---------- trafik ----------
   initCars(routes) {
-    const n = this.q.cars, g = carGeometry(); this.routes = routes; this.rgrid = new Map(); routes.forEach((r, i) => { const k = Math.floor(r.p[0] / 800) + ',' + Math.floor(r.p[2] / 800); let a = this.rgrid.get(k); if (!a) this.rgrid.set(k, (a = [])); a.push(i); });
+    const n = this.q.cars, g = carGeometry(); this.routes = routes; this.rgrid = new Map(); routes.forEach((r, i) => { if (r.k > 5) return; const k = Math.floor(r.p[0] / 800) + ',' + Math.floor(r.p[2] / 800); let a = this.rgrid.get(k); if (!a) this.rgrid.set(k, (a = [])); a.push(i); });
     this.cars = new THREE.InstancedMesh(g, patch(new THREE.MeshLambertMaterial({ vertexColors: true }), { final: CARGLOSS }), n); this.cars.frustumCulled = false; this.cars.castShadow = true; this.scene.add(this.cars); this.carS = Array.from({ length: n }, () => null);
     const pal = [[0.62, 0.62, 0.62], [0.7, 0.7, 0.68], [0.03, 0.03, 0.035], [0.15, 0.16, 0.18], [0.3, 0.025, 0.02], [0.03, 0.06, 0.18], [0.72, 0.42, 0.02]], c = new THREE.Color(); for (let i = 0; i < n; i++) this.cars.setColorAt(i, c.setRGB(...pal[i % 7]));
     this.carPts = this.points(new Float32Array(n * 6), Array.from({ length: n * 2 }, (_, i) => (i % 2 ? [1, 0.08, 0.04, 0.5] : [1, 0.95, 0.82, 0.8])).flat(), lightMaterial({ size: 2.2 })); this.carPts.frustumCulled = false; this.scene.add(this.carPts);
@@ -228,18 +240,19 @@ export class World {
       if (!c) { M.makeScale(0, 0, 0); this.cars.setMatrixAt(i, M); pp.setXYZ(i * 2, 0, -999, 0); pp.setXYZ(i * 2 + 1, 0, -999, 0); return; }
       c.s += c.v * c.dir * dt; const p = c.r.p, m = p.length / 4; let j = Math.min(c.j, m - 2); while (j < m - 2 && p[(j + 1) * 4 + 3] < c.s) j++; while (j > 0 && p[j * 4 + 3] > c.s) j--; c.j = j;
       const o = j * 4, L = p[o + 7] - p[o + 3] || 1, t = Math.min(1, Math.max(0, (c.s - p[o + 3]) / L)), dx = ((p[o + 4] - p[o]) / L) * c.dir, dz = ((p[o + 6] - p[o + 2]) / L) * c.dir; const x = lerp(p[o], p[o + 4], t) - dz * c.off, z = lerp(p[o + 2], p[o + 6], t) + dx * c.off, y = lerp(p[o + 1], p[o + 5], t) + 0.05; c.x = x; c.z = z;
-      M.set(-dz, 0, -dx, x, 0, 1, 0, y, dx, 0, -dz, z, 0, 0, 0, 1); this.cars.setMatrixAt(i, M); pp.setXYZ(i * 2, x + dx * 2.2, y + 0.7, z + dz * 2.2); pp.setXYZ(i * 2 + 1, x - dx * 2.2, y + 0.8, z - dz * 2.2);
+      const kx = i % 11 === 5 ? 1.3 : i % 11 === 8 ? 1.12 : 1, ky = i % 11 === 5 ? 2.05 : i % 11 === 8 ? 1.5 : 1, kz = i % 11 === 5 ? 2.5 : i % 11 === 8 ? 1.3 : 1; M.set(-dz * kx, 0, -dx * kz, x, 0, ky, 0, y, dx * kx, 0, -dz * kz, z, 0, 0, 0, 1); this.cars.setMatrixAt(i, M); pp.setXYZ(i * 2, x + dx * 2.2, y + 0.7, z + dz * 2.2); pp.setXYZ(i * 2 + 1, x - dx * 2.2, y + 0.8, z - dz * 2.2);
     }); this.cars.instanceMatrix.needsUpdate = true; pp.needsUpdate = true;
   }
 
   update(dt, cam, focus) {
-    U.uTime.value += dt; if (Math.abs(this.nightTarget - this.night) > 0.001) { const s = Math.sign(this.nightTarget - this.night); this.applyNight(Math.min(1, Math.max(0, this.night + s * dt * 0.45))); }
+    U.uTime.value += dt; this.weather.update(dt, cam, this.ui); let dh = ((this.hourTarget - this.hour + 36) % 24) - 12; if (Math.abs(dh) > 1e-4) { const m = Math.max(dt, this.ui || 0) * Math.max(0.35, Math.abs(dh) * 0.9); this.hour = (this.hour + Math.sign(dh) * Math.min(Math.abs(dh), m) + 24) % 24; this.applyTime(); } else if (this.weather.changed) this.applyTime();
+    { const W = this.weather, y = cam.position.y, above = THREE.MathUtils.smoothstep(y, 1950, 2300), k = lerp(W.now.sun, 1, above); this.sun.intensity = this.sunBase * k; this.hemi.intensity = this.hemiBase + W.flash * 5; this.scene.fog.density = U.uHaze.value * 0.6 + W.now.fog * 0.35 * Math.exp(-Math.max(0, y - 20) / U.uFog.value.y); }
     const c = cam.position, q = this.q; this.sky.position.copy(c); const high = Math.max(0, c.y - 400);
     for (const t of this.tiles) { const d = Math.hypot(t.x - c.x, t.z - c.z) + high * 0.5, l = d < q.near ? 3 : d < q.near * 1.9 ? 2 : d < q.near * 3.4 ? 1 : 0; t.o.visible = d < q.view; t.o.geometry.drawRange.count = t.cuts[l]; t.o.castShadow = !!q.shadow && d < 1700; }
     for (const t of this.roads) { const d = Math.hypot(t.x - c.x, t.z - c.z) + high * 0.6; t.o.visible = d < (t.minor === 2 ? Math.min(q.near * 1.2, 3000) + 1000 : t.minor ? q.near * 1.5 + 1200 : q.near * 3 + 2500); }
     const agl0 = c.y - this.height(c.x, c.z); this.updateFoot(focus); this.detail.update(dt, cam, q.shadow);
     for (const t of this.trees) { const d = Math.max(0, Math.hypot(t.x - c.x, t.z - c.z) - 250) + Math.max(0, agl0 - 80), nr = d < q.treeNear; if (d >= q.trees) { t.o.visible = t.f.visible = false; continue; } t.o.visible = nr; t.f.visible = !nr && d < q.trees; if (nr) t.o.count = t.n; else t.f.count = Math.ceil(t.n * (d < q.trees * 0.5 ? 1 : 0.55)); t.o.castShadow = t.f.castShadow = !!q.shadow && d < 900; }
-    this.gather(); if (this.lamps) this.lamps.visible = this.night > 0.02; this.clouds.visible = true; this.updateCars(dt, c);
+    this.gather(); if (this.lamps) this.lamps.visible = this.night > 0.02; this.clouds.visible = true; this.updateCars(dt, c); this.varda.update(c); this.life?.update(dt, c);
     this.papi.forEach((p, i) => { const h = (c.x - p.x) * p.dx + (c.z - p.z) * p.dz, w = h > 0 && (Math.atan2(c.y - p.y, h) * 180) / Math.PI > p.ang; this.papiPts.geometry.attributes.aC.setXYZW(i, 1, w ? 1 : 0.05, w ? 0.95 : 0.02, h > 0 ? 1.6 : 0); }); this.papiPts.geometry.attributes.aC.needsUpdate = true;
     // Gölge kutusu uçağı izler
     const agl = Math.max(0, focus.y - this.height(focus.x, focus.z)), h = Math.min(1700, 620 + agl * 0.9), sh = this.sun.shadow; if (q.shadow) { const cm = sh.camera; if (Math.abs(cm.right - h) > h * 0.12) { cm.left = cm.bottom = -h; cm.right = cm.top = h; cm.near = 100; cm.far = 7000; cm.updateProjectionMatrix(); sh.normalBias = h / 900; } }

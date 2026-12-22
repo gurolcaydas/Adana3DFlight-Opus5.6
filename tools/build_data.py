@@ -115,7 +115,9 @@ add = np.array([shapely.Polygon([((a - LON0) * KX, (LAT0 - b) * KY) for a, b in 
 gone = set(FIX["drop"]); nadd = len(add); bg = np.concatenate([bg, add])
 for c, v in (("id", None), ("height", None), ("num_floors", None), ("class", None), ("names", None), ("is_underground", False)): ba[c] = list(ba[c]) + [v] * nadd
 for k, e in enumerate(FIX["add"]): ba["height"][k - nadd] = e["h"]
-ba["height"] = [FIX["h"].get(i, h) for i, h in zip(ba["id"], ba["height"])]
+# heights_shadow.json: Sentinel-2 kış gölgelerinden ölçülen yükseklikler (batı ve kuzey), kayıtlı değer yoksa kullanılır
+SHD = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "heights_shadow.json")))
+ba["height"] = [FIX["h"].get(i) or h or (None if f else SHD.get(i)) for i, h, f in zip(ba["id"], ba["height"], ba["num_floors"])]
 area = shapely.area(bg); cen = shapely.get_coordinates(shapely.centroid(bg)); N = len(bg)
 known = np.array([h if h else (f * 3.1 + 1 if f else np.nan) for h, f in zip(ba["height"], ba["num_floors"])], float)
 cls = np.array([c or "" for c in ba["class"]])
@@ -185,7 +187,8 @@ W = dict(motorway=(0, 11.5), trunk=(1, 10.5), primary=(2, 9.5), secondary=(3, 8)
          service=(6, 3.8), pedestrian=(6, 4), track=(6, 3), standard_gauge=(7, 3.4), subway=(7, 7))
 rg, ra = load("segment", ["class", "subtype", "road_flags", "rail_flags", "names"])
 rparts, nr_, glow, rtree_pts = [], 0, [], []
-for g, c, fl, rf in zip(rg, ra["class"], ra["road_flags"], ra["rail_flags"]):
+for g, c, fl, rf, st in zip(rg, ra["class"], ra["road_flags"], ra["rail_flags"], ra["subtype"]):
+    if st == "rail" and c == "unknown": c = "standard_gauge"  # yenilenen Mersin, Adana, Osmaniye hattı
     if c not in W or g.geom_type != "LineString": continue
     k, wd = W[c]; br, tun = [], []
     for f in (fl or []) + (rf or []):
@@ -291,9 +294,21 @@ tk = [(g, name(n)) for g, n in zip(rg, ra["names"]) if n and "Taş" in (name(n) 
 print("Taşköprü adayları", [(n, [round(v) for v in g.bounds], round(g.length)) for g, n in tk][:8])
 dams = [[[round(v, 1) for v in p] for p in g.simplify(2).exterior.coords[:-1]] for g, c in zip(ig, ia["class"]) if c == "dam" and g.geom_type == "Polygon"]
 lm = [["Sabancı Merkez Camii", *pt(*MOSQUE)], ["Büyük Saat", *pt(*CLOCK)], ["Yeni Adana Stadyumu", round(stad.centroid.x), round(stad.centroid.y)],
-      ["Seyhan Barajı", *pt(35.3365, 37.0382)], ["Merkez Park", *pt(35.3351, 37.0014)], ["Çukurova Üniversitesi", *pt(35.3591, 37.0512)], ["Taşköprü", *pt(35.3347, 36.9862)],
-      ["Şakirpaşa Pisti", *pt(35.2804, 36.9821)], ["İncirlik Pisti", *pt(35.4260, 37.0021)], ["Sevgi Adası", *pt(35.3246, 37.0463)], ["M1 Adana", *pt(35.2423, 37.0179)], ["Ulu Cami", *pt(35.3309, 36.9849)]]
-json.dump(dict(hoods=hoods, landmarks=lm, airports=air, dams=dams, mosques=[[round(v, 1) for v in m] for m in mosques],
+      ["Seyhan Barajı", *pt(35.3365, 37.0382)], ["Merkez Park", 420, 447], ["Çukurova Üniversitesi", *pt(35.3591, 37.0512)], ["Taşköprü", *pt(35.3347, 36.9862)],
+      ["Şakirpaşa Pisti", *pt(35.2804, 36.9821)], ["İncirlik Pisti", *pt(35.4260, 37.0021)], ["Sevgi Adası", *pt(35.3246, 37.0463)], ["M1 Adana", *pt(35.2423, 37.0179)], ["Ulu Cami", *pt(35.3309, 36.9849)],
+      ["Adana Garı", *pt(35.31913, 37.0037)], ["Adana Kule", *pt(35.30273, 37.04763)], ["Varda Köprüsü", -31437, -27004]]
+# Merkez Park: yürüyüş yolları ve havuzlar (Adana Garı ve Mimar Sinan Açık Hava Tiyatrosu landmarks.js'te elle modellenir)
+ug, ua = load("land_use", ["class"]); park = max((g for g, c in zip(ug, ua["class"]) if c == "park"), key=lambda g: g.area); pk = park.buffer(3)
+river = shapely.union_all([g for g, c in zip(wg, wa["class"]) if c in ("river", "water") and g.geom_type != "LineString" and g.area > 2e5])
+sg, sa = load("segment", ["class"]); paths = []
+for g, c in zip(sg, sa["class"]):
+    if c not in ("footway", "path", "pedestrian", "cycleway", "steps") or not g.intersects(pk): continue
+    g = g.intersection(pk).difference(river)
+    for ln in getattr(g, "geoms", [g]):
+        if ln.geom_type == "LineString" and ln.length > 15: paths.append([int(c in ("pedestrian", "cycleway"))] + [[round(x, 1), round(z, 1)] for x, z in shapely.get_coordinates(ln.simplify(.4))])
+ponds = [[[round(x, 1), round(z, 1)] for x, z in g.exterior.coords[:-1]] for g in wg if g.geom_type == "Polygon" and g.area < 4000 and g.within(park.buffer(20))]
+print("park", len(paths), "yol", len(ponds), "havuz")
+json.dump(dict(park=dict(paths=paths, ponds=ponds), hoods=hoods, landmarks=lm, airports=air, dams=dams, mosques=[[round(v, 1) for v in m] for m in mosques],
                stadium=dict(x=stad.centroid.x, z=stad.centroid.y, l=float(l.max()), w=float(l.min()), rot=math.atan2(q[1], q[0]))),
           open(f"{out}/world.json", "w"), ensure_ascii=False, separators=(",", ":"))
 print("semt", len(hoods), "world.json", os.path.getsize(f"{out}/world.json"))

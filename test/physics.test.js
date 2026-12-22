@@ -43,3 +43,16 @@ test('gerçekçi: tekerler kapalı iniş kazadır; yumuşak yaklaşma iniş say�
   assert.equal(a.crashed, null); assert.ok(a.touch, 'temas yok'); assert.ok(a.touch.fpm < 500, `${a.touch.fpm}`);
   const b = make('a320', 'real', { alt: 60 }); run(b, 30, { ...idle, pitch: -0.3 }); assert.ok(b.crashed);
 });
+
+test('rüzgâr: arkadan esince yer hızı artar, yandan esince sürükler', () => {
+  const go = (mode, wind) => { const a = new Aircraft(SPECS.c172, { ...world, wind, rough: 0 }, mode); a.reset({ x: 0, z: 0, heading: 0, alt: 600 }); run(a, 20); return a; };
+  for (const mode of ['easy', 'real']) {
+    const calm = go(mode, [0, 0, 0]), tail = go(mode, [0, 0, -10]), side = go(mode, [10, 0, 0]);
+    assert.ok(-tail.pos[2] + calm.pos[2] > 120, `${mode} ${tail.pos[2]} ${calm.pos[2]}`); assert.ok(side.pos[0] - calm.pos[0] > 90, `${mode} ${side.pos[0]}`);
+    for (const a of [calm, tail, side]) assert.equal(a.crashed, null);
+  }
+});
+for (const id of ORDER) for (const mode of ['easy', 'real']) test(`${id} ${mode}: kuvvetli rüzgârda ve yağmurda 60 sn uçar`, () => {
+  const a = new Aircraft(SPECS[id], { ...world, wind: [9.8, 0, -6.9], rough: 1.5 }, mode); a.reset({ x: 0, z: 0, heading: 1, alt: 700 }); run(a, 60);
+  assert.equal(a.crashed, null); assert.ok(Math.abs(a.bank * D) < 35, `yatış ${a.bank * D}`); assert.ok(a.pos[1] > 350, `irtifa ${a.pos[1]}`);
+});

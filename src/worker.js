@@ -134,7 +134,7 @@ function buildRoads() {
       const gap = [48, 42, 38, 36, 40, 55][k]; let side = rnd() < 0.5 ? 1 : -1, next = gap * rnd();
       for (let i = 1; i < m; i++) while (next < S[i]) { const q = (next - S[i - 1]) / (S[i] - S[i - 1]), x = X[i - 1] + (X[i] - X[i - 1]) * q, z = Z[i - 1] + (Z[i] - Z[i - 1]) * q, y = Y[i - 1] + (Y[i] - Y[i - 1]) * q; lamps.push(x + NXs[i] * (w + 0.8) * side, y + (k < 3 ? 10 : 7), z + NZs[i] * (w + 0.8) * side, k < 3 ? 1 : 0.6); side = -side; next += gap; }
     }
-    if (k < 5 && s > 120) { const f = []; for (let i = 0; i < m; i++) f.push(X[i], Y[i] + lift, Z[i], S[i]); routes.push({ k, w, len: s, p: new Float32Array(f) }); }
+    if ((k < 5 && s > 120) || (k === 7 && s > 20)) { const f = []; for (let i = 0; i < m; i++) f.push(X[i], Y[i] + lift, Z[i], S[i]); routes.push({ k, w, len: s, p: new Float32Array(f) }); }
   }
   const out = [], tr = [];
   for (const t of tiles.values()) for (const [a, b, c, minor] of [[t.pos, t.uv, t.idx, 0], [t.pos2, t.uv2, t.idx2, 1], [t.pos3, t.uv3, t.idx3, 2]]) {
