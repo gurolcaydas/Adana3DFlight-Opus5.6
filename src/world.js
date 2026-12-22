@@ -58,6 +58,9 @@ export class World {
     });
     this.detail = new Detail(this, this.q.detail); progress(1);
   }
+  /** Binlerce karo ve ağaç öbeği sahnede durmaz; her karede yalnızca görünenler `dyn` grubuna konur */
+  reg(o) { if (!this.dyn) { this.dyn = new THREE.Group(); this.dyn.matrixAutoUpdate = false; this.scene.add(this.dyn); } o.parent = this.dyn; o.updateMatrix(); o.updateMatrixWorld(true); o.matrixWorldAutoUpdate = false; }
+  gather() { const L = this.dyn.children; L.length = 0; for (const t of this.tiles) if (t.o.visible) L.push(t.o); for (const t of this.roads) if (t.o.visible) L.push(t.o); for (const t of this.trees) if (t.o.visible) L.push(t.o); else if (t.f.visible) L.push(t.f); }
   /** Bina karolarını verilen noktaya yakından uzağa doğru kurdurur */
   requestTiles(x, z) { const L = []; for (let j = 0; j < this.ntz; j++) for (let i = 0; i < this.ntx; i++) L.push([i, j, Math.hypot(X0 + (i + 0.5) * TILE - x, Z0 + (j + 0.5) * TILE - z)]); L.sort((a, b) => a[2] - b[2]); this.total = L.length; this.worker.postMessage({ type: 'tiles', list: L }); }
 
@@ -139,11 +142,11 @@ export class World {
     const attrs = [['position', A(m.pos, 4, false)], ['normal', A(m.nor, 4, true)], ['aUv', A(m.uv, 2, false)], ['aD', A(m.data, 4, false)]]; for (const [n, a] of attrs) { a.onUpload(function () { this.array = null; }); g.setAttribute(n, a); }
     const ix = A(m.idx, 1); ix.onUpload(function () { this.array = null; }); g.setIndex(ix);
     const cy = (m.ymin + m.ymax) / 2; g.boundingSphere = new THREE.Sphere(new V3(0, cy * 10, 0), Math.hypot(760, m.ymax - cy) * 10);
-    const o = new THREE.Mesh(g, this.bmat); o.position.set(m.ox, 0, m.oz); o.scale.setScalar(0.1); o.updateMatrix(); o.matrixAutoUpdate = false; o.receiveShadow = true; o.layers.enable(1); this.footDirty = true; this.scene.add(o); this.tiles.push({ o, cuts: m.cuts, x: m.ox, z: m.oz });
+    const o = new THREE.Mesh(g, this.bmat); o.position.set(m.ox, 0, m.oz); o.scale.setScalar(0.1); o.updateMatrix(); o.matrixAutoUpdate = false; o.receiveShadow = true; o.layers.enable(1); this.footDirty = true; this.reg(o); this.tiles.push({ o, cuts: m.cuts, x: m.ox, z: m.oz });
   }
   addRoads(m) {
     this.rmat = roadMaterial(); this.wmat = roadMaterial(true);
-    for (const t of m.tiles) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(t.pos, 3)); g.setAttribute('aR', new THREE.BufferAttribute(t.uv, 3)); const n = new Int8Array(t.pos.length / 3 * 4); for (let i = 1; i < n.length; i += 4) n[i] = 127; g.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); g.setIndex(new THREE.BufferAttribute(t.idx, 1)); const o = new THREE.Mesh(g, t.minor === 2 ? this.wmat : this.rmat); if (t.minor === 2) o.renderOrder = -0.5; o.position.set(t.ox, 0, t.oz); o.updateMatrix(); o.matrixAutoUpdate = false; o.receiveShadow = true; this.scene.add(o); this.roads.push({ o, x: t.ox, z: t.oz, minor: t.minor }); }
+    for (const t of m.tiles) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(t.pos, 3)); g.setAttribute('aR', new THREE.BufferAttribute(t.uv, 3)); const n = new Int8Array(t.pos.length / 3 * 4); for (let i = 1; i < n.length; i += 4) n[i] = 127; g.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); g.setIndex(new THREE.BufferAttribute(t.idx, 1)); const o = new THREE.Mesh(g, t.minor === 2 ? this.wmat : this.rmat); if (t.minor === 2) o.renderOrder = -0.5; o.position.set(t.ox, 0, t.oz); o.updateMatrix(); o.matrixAutoUpdate = false; o.receiveShadow = true; this.reg(o); this.roads.push({ o, x: t.ox, z: t.oz, minor: t.minor }); }
     // Sokak lambaları 2 km'lik gruplar halinde
     const G = new Map(), st = this.q.lampStep; for (let i = 0; i < m.lamps.length; i += 4 * st) { const x = m.lamps[i], z = m.lamps[i + 2], k = Math.floor(x / 3000) + ',' + Math.floor(z / 3000); let a = G.get(k); if (!a) G.set(k, (a = { p: [], c: [] })); const w = ((x * 12.9898 + z * 78.233) % 1 + 1) % 1; a.p.push(x, m.lamps[i + 1], z); w < 0.72 ? a.c.push(1, 0.58, 0.24, m.lamps[i + 3]) : a.c.push(0.92, 0.94, 1, m.lamps[i + 3]); }
     this.lampMat = lightMaterial({ size: 4.4 }); this.lamps = new THREE.Group(); for (const a of G.values()) this.lamps.add(this.points(a.p, a.c, this.lampMat)); this.scene.add(this.lamps);
@@ -190,7 +193,7 @@ export class World {
       const [gx, gz, ty] = k.split(',').map(Number), cnt = a.length / 2, m = new THREE.InstancedMesh(near[ty], mat, cnt), cx = (gx + 0.5) * 500, cz = (gz + 0.5) * 500, cy = this.terrain.height(cx, cz);
       for (let i = 0; i < cnt; i++) { const x = a[i * 2], z = a[i * 2 + 1], s = (ty === 3 ? 0.75 : 0.62) + rnd() * rnd() * 0.95; M.compose(P.set(x - cx, this.terrain.height(x, z) - cy, z - cz), Q.setFromAxisAngle(up, rnd() * 6.28), S.set(s, s * (0.88 + rnd() * 0.35), s)); m.setMatrixAt(i, M); const v = 0.72 + rnd() * 0.5, w = rnd(); m.setColorAt(i, col.setRGB(v * (0.9 + w * 0.35), v, v * (0.75 + rnd() * 0.3))); }
       const f = new THREE.InstancedMesh(far[ty], mat, 0); f.instanceMatrix = m.instanceMatrix; f.instanceColor = m.instanceColor;
-      for (const o of [m, f]) { o.position.set(cx, cy, cz); o.updateMatrix(); o.matrixAutoUpdate = false; o.boundingSphere = new THREE.Sphere(new V3(), 420); o.visible = false; o.receiveShadow = true; o.customDepthMaterial = depth; this.scene.add(o); } f.layers.enable(2); this.trees.push({ o: m, f, n: cnt, x: cx, z: cz });
+      for (const o of [m, f]) { o.position.set(cx, cy, cz); o.updateMatrix(); o.matrixAutoUpdate = false; o.boundingSphere = new THREE.Sphere(new V3(), 420); o.visible = false; o.receiveShadow = true; o.customDepthMaterial = depth; this.reg(o); } f.layers.enable(2); this.trees.push({ o: m, f, n: cnt, x: cx, z: cz });
     }
   }
 
@@ -204,7 +207,7 @@ export class World {
     const px = (2 * h) / this.q.foot, x = Math.round(c.x / px) * px, z = Math.round(c.z / px) * px, R = this.renderer, s = this.scene, cam = this.footCam; this.footAt = { x: c.x, z: c.z, t: now }; cam.position.set(x, 5000, z); cam.lookAt(x, 0, z); cam.updateMatrixWorld();
     const old = R.getRenderTarget(), ac = R.autoClear, sh = R.shadowMap.autoUpdate, cc = R.getClearColor(new THREE.Color()), ca = R.getClearAlpha(), hide = [this.sky, this.clouds], keep = [];
     for (const t of this.tiles) { keep.push(t.o.visible); t.o.visible = Math.abs(t.x - x) < h + 600 && Math.abs(t.z - z) < h + 600; } for (const t of this.trees) { t.o.visible = false; t.f.visible = Math.abs(t.x - x) < h + 300 && Math.abs(t.z - z) < h + 300; if (t.f.visible) t.f.count = t.n; }
-    R.autoClear = false; const nu = R.shadowMap.needsUpdate; R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; R.setRenderTarget(this.foot); R.setClearColor(0x000000, 0); R.clear(); for (const k of [0, 1]) { cam.layers.set(k + 1); s.overrideMaterial = this.footMat[k]; R.render(s, cam); }
+    this.gather(); R.autoClear = false; const nu = R.shadowMap.needsUpdate; R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; R.setRenderTarget(this.foot); R.setClearColor(0x000000, 0); R.clear(); for (const k of [0, 1]) { cam.layers.set(k + 1); s.overrideMaterial = this.footMat[k]; R.render(s, cam); }
     s.overrideMaterial = null; R.setRenderTarget(old); R.setClearColor(cc, ca); R.autoClear = ac; R.shadowMap.autoUpdate = sh; R.shadowMap.needsUpdate = nu; this.tiles.forEach((t, i) => (t.o.visible = keep[i])); U.uFootR.value.set(x, z, h, 1);
   }
 
@@ -235,8 +238,8 @@ export class World {
     for (const t of this.tiles) { const d = Math.hypot(t.x - c.x, t.z - c.z) + high * 0.5, l = d < q.near ? 3 : d < q.near * 1.9 ? 2 : d < q.near * 3.4 ? 1 : 0; t.o.visible = d < q.view; t.o.geometry.drawRange.count = t.cuts[l]; t.o.castShadow = !!q.shadow && d < 1700; }
     for (const t of this.roads) { const d = Math.hypot(t.x - c.x, t.z - c.z) + high * 0.6; t.o.visible = d < (t.minor === 2 ? Math.min(q.near * 1.2, 3000) + 1000 : t.minor ? q.near * 1.5 + 1200 : q.near * 3 + 2500); }
     const agl0 = c.y - this.height(c.x, c.z); this.updateFoot(focus); this.detail.update(dt, cam, q.shadow);
-    for (const t of this.trees) { const d = Math.max(0, Math.hypot(t.x - c.x, t.z - c.z) - 250) + Math.max(0, agl0 - 80), nr = d < q.treeNear; t.o.visible = nr; t.f.visible = !nr && d < q.trees; if (nr) t.o.count = t.n; else t.f.count = Math.ceil(t.n * (d < q.trees * 0.5 ? 1 : 0.55)); t.o.castShadow = t.f.castShadow = !!q.shadow && d < 900; }
-    if (this.lamps) this.lamps.visible = this.night > 0.02; this.clouds.visible = true; this.updateCars(dt, c);
+    for (const t of this.trees) { const d = Math.max(0, Math.hypot(t.x - c.x, t.z - c.z) - 250) + Math.max(0, agl0 - 80), nr = d < q.treeNear; if (d >= q.trees) { t.o.visible = t.f.visible = false; continue; } t.o.visible = nr; t.f.visible = !nr && d < q.trees; if (nr) t.o.count = t.n; else t.f.count = Math.ceil(t.n * (d < q.trees * 0.5 ? 1 : 0.55)); t.o.castShadow = t.f.castShadow = !!q.shadow && d < 900; }
+    this.gather(); if (this.lamps) this.lamps.visible = this.night > 0.02; this.clouds.visible = true; this.updateCars(dt, c);
     this.papi.forEach((p, i) => { const h = (c.x - p.x) * p.dx + (c.z - p.z) * p.dz, w = h > 0 && (Math.atan2(c.y - p.y, h) * 180) / Math.PI > p.ang; this.papiPts.geometry.attributes.aC.setXYZW(i, 1, w ? 1 : 0.05, w ? 0.95 : 0.02, h > 0 ? 1.6 : 0); }); this.papiPts.geometry.attributes.aC.needsUpdate = true;
     // Gölge kutusu uçağı izler
     const agl = Math.max(0, focus.y - this.height(focus.x, focus.z)), h = Math.min(1700, 620 + agl * 0.9), sh = this.sun.shadow; if (q.shadow) { const cm = sh.camera; if (Math.abs(cm.right - h) > h * 0.12) { cm.left = cm.bottom = -h; cm.right = cm.top = h; cm.near = 100; cm.far = 7000; cm.updateProjectionMatrix(); sh.normalBias = h / 900; } }
