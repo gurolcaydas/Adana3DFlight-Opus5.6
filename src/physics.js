@@ -92,7 +92,9 @@ export class Aircraft {
   sitPitch() { const [t, m] = this.spec.gear; return Math.atan2(t[1] - m[1], t[2] - m[2]); }
   stepEasy(h) {
     const s = this.spec, p = this.pos, v = this.vel, gy = this.world.height(p[0], p[2]);
-    let hd = this.heading, pi = this.pitch, bk = this.bank, V = this.speed;
+    let hd = this.heading, pi = this.pitch, bk = this.bank;
+    // Hız yatay bileşenden okunur: dikey hız buruna gecikmeli uyduğundan toplam hız her adımda enerji yitirtir
+    let V = Math.hypot(v[0], v[2]) / (this.ground ? 1 : Math.max(0.3, Math.cos(pi)));
     const legs = -Math.min(...s.gear.map((g) => g[1] * Math.cos(pi) - g[2] * Math.sin(pi))), alt = p[1] - gy - legs;
     const target = s.vStall * 0.75 + (s.vMax * 0.92 - s.vStall * 0.75) * this.throttle;
     const lift = clamp((V - s.vStall * 0.55) / (s.vStall * 0.45), 0, 1);      // yavaşlayınca yumuşak alçalma, savrulma yok
@@ -115,7 +117,7 @@ export class Aircraft {
       const wantP = this.elev * (s.maxG > 5 ? 48 : 26) * DEG + (lift < 1 ? -(1 - lift) * 12 * DEG : 0) + this.autoFlare(alt, V);
       pi += clamp((wantP - pi) * 1.9, -0.75, 0.75) * h;
       hd += ((G * Math.tan(clamp(bk, -1.25, 1.25))) / Math.max(V, 20) * 1.35 + this.rud * 0.28) * h;
-      V += clamp((target - V) * 0.35 - G * 0.35 * Math.sin(pi) - (this.brake ? 5 : 0), -9, s.vMax / 16) * h; V = Math.max(V, 6);
+      V += clamp((target - V) * 0.35 - G * 0.75 * Math.sin(pi) - (this.brake ? 5 : 0), -9, s.vMax / 16) * h; V = Math.max(V, 6);
       const sink = (1 - lift) * 9; const vy = V * Math.sin(pi) - sink;
       const c = V * Math.cos(pi); v[0] = Math.sin(hd) * c; v[2] = -Math.cos(hd) * c; v[1] += (vy - v[1]) * 6 * h;
       const W = this.windAt(), ro = Math.max(0, (this.world.rough ?? 0.55) - 0.55) * clamp(alt / 80, 0, 1), t = this.time; // rüzgâr sürükler, türbülans hafifçe sallar

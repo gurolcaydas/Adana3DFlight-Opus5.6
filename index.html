@@ -30,14 +30,15 @@
       <fieldset><legend>Rüzgâr</legend><select id="o-wind" data-k="wind"><option value="none">Yok</option><option value="light">Hafif</option><option value="strong">Kuvvetli</option></select></fieldset>
       <fieldset><legend>Uçuş</legend><div class="seg" id="o-mode"><button data-v="easy">Kolay</button><button data-v="real">Gerçekçi</button></div></fieldset>
       <fieldset><legend>Başlangıç</legend><select id="o-start" data-k="start"><option value="air">Şehrin üstünde</option><option value="sakirpasa">Şakirpaşa pisti</option><option value="incirlik">İncirlik pisti</option><option value="varda">Varda Köprüsü</option></select></fieldset>
-      <button id="go">Uçuşa başla</button>
+      <p class="hint" id="modehint"></p>
+      <div class="gos"><button id="gotour">Seyhan Turu</button><button id="go">Uçuşa başla</button></div>
     </div>
-    <p class="hint" id="modehint"></p>
   </section>
 </main>
 
 <div id="game" hidden>
   <div id="place"></div>
+  <div id="tourbox"><b id="t-time"></b><span id="t-gate"></span><span id="t-delta"></span></div>
   <div id="toast" role="status"></div>
   <div id="keys"></div>
   <canvas id="mini" width="360" height="360" title="Haritayı aç (M)"></canvas>
@@ -53,7 +54,7 @@
 <div id="pause" class="sheet" hidden>
   <div class="card">
     <h2 id="ptitle">Duraklatıldı</h2><p id="ptext"></p>
-    <div class="row"><button class="primary" id="p-resume">Devam et</button><button id="p-restart">Yeniden başla</button><button id="p-replay">Tekrar izle</button><button id="p-photo">Fotoğraf</button><button id="p-menu">Uçak seçimi</button></div>
+    <div class="row"><button class="primary" id="p-resume">Devam et</button><button id="p-restart">Yeniden başla</button><button id="p-tour">Seyhan Turu</button><button id="p-replay">Tekrar izle</button><button id="p-photo">Fotoğraf</button><button id="p-menu">Uçak seçimi</button></div>
     <div class="sets">
       <label class="wide">Saat <input type="range" id="s-hour" min="0" max="23.75" step="0.25"><output id="s-hourv"></output></label>
       <label>Hava <select id="s-wx" data-k="weather"><option value="clear">Açık</option><option value="cloudy">Bulutlu</option><option value="fog">Sisli</option><option value="rain">Yağmurlu</option></select></label>
@@ -70,6 +71,7 @@
     <p class="src">Binalar ve yollar: © OpenStreetMap katkıcıları, Microsoft, Overture Maps (ODbL). Uydu görüntüsü: değiştirilmiş Copernicus Sentinel verisi 2026. Yükseklik: SRTM, Terrain Tiles. Merkezdeki bina yükseklikleri Maxar Open Data (CC BY-NC 4.0) görüntüleriyle ölçüldü, batı ve kuzeydekiler Sentinel-2 gölgelerinden hesaplandı, kalanı tahmindir. Uçak modelleri <a href="https://github.com/gurolcaydas/Adana3DFlight-Opus5.6/blob/main/data/ucak/KAYNAK.md" target="_blank" rel="noopener">FlightGear projesinden uyarlandı (GPL 2)</a>. Seyrüsefer için kullanılamaz.</p>
   </div>
 </div>
+<div id="done" class="sheet" hidden><div class="card"><h2 id="d-title"></h2><p id="d-text"></p><div class="row"><button class="primary" id="d-again">Tekrar dene</button><button id="d-free">Serbest uç</button><button id="d-replay">Tekrar izle</button><button id="d-menu">Uçak seçimi</button></div></div></div>
 <div id="rep" class="bar" hidden>
   <button id="r-play" aria-label="Oynat veya durdur">❚❚</button><input type="range" id="r-t" min="0" max="1" step="0.001" aria-label="Zaman"><output id="r-tv"></output>
   <label>Kamera <select id="r-cam"></select></label><label>Hız <select id="r-sp"><option value="0.25">¼</option><option value="0.5">½</option><option value="1" selected>1</option><option value="2">2</option></select></label>

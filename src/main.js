@@ -11,6 +11,8 @@ import { Sound } from './audio.js';
 import { Post } from './post.js';
 import { Cockpit } from './cockpit.js';
 import { HOURS, timeName, WEATHER, WINDS } from './weather.js';
+import { Tour, course, clock, signed, PENALTY } from './tour.js';
+import { Gates } from './gates.js';
 import { Recorder, Director, SHOTS, VideoRec, canShare, download } from './replay.js';
 
 const $ = (id) => document.getElementById(id), P = new URLSearchParams(location.search), touch = matchMedia('(pointer:coarse)').matches || P.has('touch');
@@ -19,8 +21,8 @@ const qname = QUALITY[P.get('q')] ? P.get('q') : QUALITY[store.get('q')] ? store
 const opt = { plane: 'c172', time: 'day', weather: 'clear', wind: 'none', mode: 'easy', start: 'air' };
 for (const [k, ok] of [['plane', ORDER], ['time', Object.keys(HOURS)], ['weather', Object.keys(WEATHER)], ['wind', Object.keys(WINDS)], ['mode', ['easy', 'real']], ['start', ['air', 'sakirpasa', 'incirlik', 'varda']]]) if (ok.includes(P.get(k))) opt[k] = P.get(k);
 
-let renderer, scene, cam, world, hud, model, ac, state = 'load', camMode = 0, smoke = false, input, sound = new Sound(), fx, env = {}, last = 0, orb = { x: 0, y: 0, t: 0, zoom: 1 }, chase = { h: 0, p: 0, b: 0 }, crashT = 0, menuA = 0.6, tower = null, dpr = 1, maxDpr = 1, perf = { n: 0, t: 0 }, touchSeen = null, placeT = 0, post = null, cockpit = null, rec = new Recorder(), dir = null, vid = new VideoRec(), rp = null, ph = null;
-const sim = (window.__sim = { auto: !P.has('manual') });
+let renderer, scene, cam, world, hud, model, ac, state = 'load', camMode = 0, smoke = false, input, sound = new Sound(), fx, env = {}, last = 0, orb = { x: 0, y: 0, t: 0, zoom: 1 }, chase = { h: 0, p: 0, b: 0 }, crashT = 0, menuA = 0.6, tower = null, dpr = 1, maxDpr = 1, perf = { n: 0, t: 0 }, touchSeen = null, placeT = 0, post = null, cockpit = null, rec = new Recorder(), dir = null, vid = new VideoRec(), rp = null, ph = null, gates = null, doneT = 0;
+const tour = new Tour(), sim = (window.__sim = { auto: !P.has('manual') });
 
 function fail(e) { console.error(e); $('loadtxt').textContent = 'Yüklenemedi: ' + (e.message || e) + '. Sayfayı yenileyip tekrar dene.'; document.body.classList.add('loading'); }
 
@@ -31,9 +33,9 @@ async function boot() {
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); location.reload(); });
   if (qname !== 'low') post = new Post(renderer); scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(58, 1, 1, 160000); world = new World(scene, renderer, qname); sim.world = world; sim.scene = scene; sim.cam = cam; sim.renderer = renderer;
   await Promise.all([world.load((v) => { $('loadbar').style.width = v * 100 + '%'; if (v > 0.9) $('loadtxt').textContent = 'Şehir kuruluyor'; }), document.fonts.load('700 20px Archivo', 'AaŞşİı')]);
-  hud = new Hud(world); fx = new Effects(scene); input = new Input(action); input.invert = !!store.get('inv'); if (touch) { $('touch').hidden = false; input.bindTouch($('touch')); }
+  hud = new Hud(world); fx = new Effects(scene); gates = new Gates(scene); input = new Input(action); input.invert = !!store.get('inv'); if (touch) { $('touch').hidden = false; input.bindTouch($('touch')); }
   sound.on = store.get('snd') !== false; bindUi(); resize(); addEventListener('resize', resize); world.weather.setWind(opt.wind, true); world.weather.set(opt.weather, true); world.setHour(P.has('hour') ? +P.get('hour') : HOURS[opt.time], true); opt.time = world.timeName; world.weather.onThunder = (d) => state !== 'pause' && sound.burst(90, 2.2 - d * 0.4, 2.6); dir = new Director(world); setPlane(opt.plane); await model.ready; world.requestTiles(400, 600); toMenu(); document.body.classList.remove('loading');
-  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'fly') pause(true); }); if (P.has('fly')) startFlight(); if (sim.auto) requestAnimationFrame(loop);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'fly') pause(true); }); if (P.has('tour')) startTour(); else if (P.has('fly')) startFlight(); if (sim.auto) requestAnimationFrame(loop);
 }
 function envMap() { // gökyüzü yansıması: saat ve hava oturunca bir kez üretilip saklanır
   const W = world.weather, k = world.timeName + (W.now.cover > 0.5 ? '-kapalı' : ''), still = Math.abs(world.hour - world.hourTarget) < 0.02 && !W.changed; if (env[k] || (!still && env.last)) return (env.last = env[k] || env.last);
@@ -52,14 +54,38 @@ function spawn() {
   const s = 40, L = r.len; return { x: r.a[0] + ((r.b[0] - r.a[0]) / L) * s, z: r.a[1] + ((r.b[1] - r.a[1]) / L) * s, heading: r.heading };
 }
 function startFlight(at = null, keep = false) {
-  if (rp) closeReplay(true); if (ph) closePhoto(true); if (!keep) rec.clear();
+  if (rp) closeReplay(true); if (ph) closePhoto(true); if (!keep) { rec.clear(); tour.stop(); gates.hide(); doneT = 0; } $('done').hidden = true;
   ac = new Aircraft(SPECS[opt.plane], world, opt.mode); sim.ac = ac; ac.reset(at || spawn()); chase = { h: ac.heading, p: ac.pitch, b: 0 }; orb = { x: 0, y: 0, t: 0, zoom: 1 }; tower = null; crashT = 0; touchSeen = null; smoke = false; input.throttleSet = null; fx.clear(); state = 'fly'; input.active = true; document.body.classList.remove('idle');
   $('menu').hidden = $('pause').hidden = $('bigmap').hidden = true; $('game').hidden = false; $('hud').hidden = false; $('game').classList.toggle('easy', opt.mode === 'easy'); sound.start(ac.spec.sound); document.activeElement?.blur?.();
   const K = $('keys'), ground = !at && ac.ground; K.innerHTML = touch ? `<span><b>Sağ çember</b>yönlendir, aşağı çek: yüksel</span><span><b>Sol çubuk</b>gaz</span>` : `<span><b>↓ ↑</b>yüksel, alçal</span><span><b>← →</b>dön</span><span><b>W S</b>gaz</span>${opt.mode === 'real' ? '<span><b>A D</b>pedal</span><span><b>F G</b>flap, teker</span>' : ''}<span><b>C</b>kamera</span><span><b>M</b>harita</span><span><b>Esc</b>tüm tuşlar</span>`; if (input.invert && !touch) K.querySelector('b').textContent = '↑ ↓'; K.classList.remove('off'); clearTimeout(K.t); K.t = setTimeout(() => K.classList.add('off'), 11000);
   if (ground) toast(touch ? 'Gazı sonuna kadar aç, hızlanınca çemberi aşağı çek' : `W ile tam gaz ver, ${opt.mode === 'real' ? Math.round(ac.spec.vStall * 1.15 * 1.944) + ' kt' : Math.round(ac.spec.vStall * 1.1 * 3.6) + ' km/sa'} olunca ${input.invert ? '↑' : '↓'} ile burnu kaldır`, 7000);
 }
-function toMenu() { if (rp) closeReplay(true); if (ph) closePhoto(true); state = 'menu'; input.active = false; $('menu').hidden = false; $('game').hidden = $('pause').hidden = $('bigmap').hidden = true; hud.clear(); fx.clear(); ac.crashed = null; ac.gearPos = ac.spec.retract ? 0 : 1; ac.gearDown = !ac.spec.retract; syncUi(); }
-function pause(on, title = 'Duraklatıldı', text = '') { if (on) { state = 'pause'; $('ptitle').textContent = title; $('ptext').textContent = text; $('pause').hidden = false; $('p-resume').hidden = !!ac.crashed; $('p-restart').classList.toggle('primary', !!ac.crashed); syncUi(); } else { if (ac.crashed) return; state = 'fly'; $('pause').hidden = $('bigmap').hidden = true; last = 0; } }
+// ---------- Seyhan Turu ----------
+const tourKey = () => `${opt.plane}-${opt.mode}`, bestOf = () => store.get('tur')?.[tourKey()] || null;
+function startTour() {
+  const c = course(SPECS[opt.plane], (x, z) => world.height(x, z)); startFlight(c.start); tour.begin(c, bestOf()); gates.show(c.gates, 0); tourUi();
+  toast(tour.best ? `${c.gates.length} kapı. En iyi süren ${clock(tour.best.t)}` : `Turuncu halkalardan geç. Kaçan her kapı +${PENALTY} saniye`, 5000);
+}
+const again = () => (tour.on || !$('done').hidden || doneT ? startTour() : startFlight());
+function tourUi(delta = null) { $('t-gate').textContent = `Kapı ${Math.min(tour.i + 1, tour.c.gates.length)}/${tour.c.gates.length}`; if (delta !== null) { const e = $('t-delta'); e.textContent = `${signed(delta)} sn`; e.className = delta < 0 ? 'fast' : 'slow'; } else if (!tour.i) $('t-delta').textContent = ''; }
+function tourStep(dt) {
+  if (doneT && (doneT += dt) > 1.6) { doneT = 0; return showDone(); }
+  if (!tour.on) return; const e = tour.update(dt, ac.crashed ? tour.last?.p || ac.pos : ac.pos); $('t-time').textContent = clock(tour.time); if (!e) return;
+  gates.flash(e.gate, e.ok); if (e.ok) sound.chime(e.done ? [660, 880, 1320] : [660, 990]); else sound.chime([220, 165]);
+  const why = Math.abs(e.side) - e.gate.r > Math.abs(e.dy) - e.gate.r ? (e.side > 0 ? 'sağından' : 'solundan') : e.dy > 0 ? 'üstünden' : 'altından';
+  if (!e.ok) toast(`Kapının ${why} geçtin, +${PENALTY} saniye`, 1800); else if (e.gate.name) toast(e.gate.name, 1100);
+  tourUi(e.delta); if (e.done) { gates.now.visible = gates.next.visible = false; doneT = 1e-3; } else gates.show(tour.c.gates, tour.i);
+}
+function showDone() {
+  const r = tour.result(), old = tour.best; if (r.record) { const all = store.get('tur') || {}; all[tourKey()] = { t: +r.t.toFixed(2), s: tour.splits.map((v) => +v.toFixed(2)) }; store.set('tur', all); }
+  $('d-title').textContent = `${r.medal ? r.medal + ' madalya' : 'Tur bitti'}: ${clock(r.t)}`; const L = [r.miss ? `${r.n} kapıdan ${r.miss} tanesi kaçtı (+${r.miss * PENALTY} saniye).` : `${r.n} kapının hepsinden geçtin.`];
+  if (r.up) L.push(`${r.up[0]} için ${clock(r.up[1])} gerekiyor, ${(r.t - r.up[1]).toFixed(1).replace('.', ',')} saniye kaldı.`); if (old) L.push(r.record ? `Yeni rekorun, eskisi ${clock(old.t)}.` : `En iyi süren ${clock(old.t)}.`);
+  $('d-text').textContent = L.join(' '); gates.hide(); state = 'done'; hud.clear(); $('done').hidden = false; $('d-again').focus({ preventScroll: true });
+}
+function freeFly() { $('done').hidden = true; gates.hide(); state = 'fly'; last = 0; document.activeElement?.blur?.(); }
+
+function toMenu() { tour.stop(); gates.hide(); doneT = 0; $('done').hidden = true; if (rp) closeReplay(true); if (ph) closePhoto(true); state = 'menu'; input.active = false; $('menu').hidden = false; $('game').hidden = $('pause').hidden = $('bigmap').hidden = true; hud.clear(); fx.clear(); ac.crashed = null; ac.gearPos = ac.spec.retract ? 0 : 1; ac.gearDown = !ac.spec.retract; syncUi(); }
+function pause(on, title = 'Duraklatıldı', text = '') { if (on) { state = 'pause'; $('done').hidden = true; $('p-tour').textContent = tour.on ? 'Turu bırak' : 'Seyhan Turu'; $('ptitle').textContent = title; $('ptext').textContent = text; $('pause').hidden = false; $('p-resume').hidden = !!ac.crashed; $('p-restart').classList.toggle('primary', !!ac.crashed); syncUi(); } else { if (ac.crashed) return; state = 'fly'; $('pause').hidden = $('bigmap').hidden = true; last = 0; } }
 function toast(t, ms = 3200) { const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e.t); e.t = setTimeout(() => e.classList.remove('on'), ms); }
 function setTime(t) { world.setHour(typeof t === 'number' ? t : HOURS[t]); opt.time = world.timeName; syncUi(); }
 function setEnv(k, v) { opt[k] = v; k === 'weather' ? world.weather.set(v) : world.weather.setWind(v); syncUi(); }
@@ -68,9 +94,9 @@ function action(a) {
   if (a === 'enter') { if (state === 'photo' && $('shot').hidden && document.activeElement?.tagName !== 'BUTTON') return snap(); if (state === 'menu' && document.activeElement?.tagName !== 'BUTTON') startFlight(); return; }
   if (a === 'night' && state !== 'load') return setTime({ day: 'dusk', dusk: 'night', night: 'day' }[world.timeName]);
   if (a === 'replay') { if (rp) return closeReplay(); return openReplay(); } if (a === 'photo') { if (ph) return closePhoto(); return openPhoto(); }
-  if (a === 'pause') { if (state === 'fly') pause(true); else if (state === 'pause') pause(false); else if (state === 'map') pause(false); else if (!$('shot').hidden) $('shot').hidden = true; else if (state === 'photo') closePhoto(); else if (state === 'replay') closeReplay(); return; }
+  if (a === 'pause') { if (state === 'done') freeFly(); else if (state === 'fly') pause(true); else if (state === 'pause') pause(false); else if (state === 'map') pause(false); else if (!$('shot').hidden) $('shot').hidden = true; else if (state === 'photo') closePhoto(); else if (state === 'replay') closeReplay(); return; }
   if (a === 'map') { if (state === 'fly') { state = 'map'; $('bigmap').hidden = false; hud.drawBig($('map'), ac); } else if (state === 'map') pause(false); return; }
-  if (a === 'restart' && (state === 'fly' || (state === 'pause' && ac.crashed))) return startFlight();
+  if (a === 'restart' && (['fly', 'done'].includes(state) || (state === 'pause' && ac.crashed))) return again();
   if (state === 'replay' && a === 'cam') { const K = Object.keys(SHOTS); dir.kind = K[(K.indexOf(dir.kind) + 1) % K.length]; $('r-cam').value = dir.kind; return; }
   if (state !== 'fly') return;
   if (a === 'cam') { camMode = (camMode + 1) % 3; tower = null; toast(['Takip kamerası', 'Kokpit görüşü', 'Kule kamerası'][camMode], 1200); }
@@ -80,7 +106,7 @@ function action(a) {
 
 // ---------- tekrar izleme ----------
 function openReplay() {
-  if (!['fly', 'pause'].includes(state)) return; if (rec.len < 2) { toast('Tekrar için önce biraz uç'); return; }
+  if (!['fly', 'pause', 'done'].includes(state)) return; $('done').hidden = true; if (rec.len < 2) { toast('Tekrar için önce biraz uç'); return; }
   rp = { live: ac, t: Math.max(0, rec.len - 45), play: true, speed: 1, probe: new Aircraft(ac.spec, world), emit: false, night: 0 }; ac = new Aircraft(rp.live.spec, world, 'easy'); sim.ac = ac; rec.read(rp.t, ac); state = 'replay'; dir.reset(); dir.kind = 'auto'; fx.clear(); hud.clear(); input.active = true;
   $('pause').hidden = $('game').hidden = true; $('rep').hidden = false; $('r-cam').value = 'auto'; $('r-sp').value = '1'; $('r-vid').hidden = !VideoRec.type; $('r-play').textContent = '❚❚'; $('r-t').max = rec.len; document.activeElement?.blur?.(); wakeBar();
 }
@@ -113,13 +139,13 @@ function bindUi() {
   $('planes').onpointerover = (e) => { const b = e.target.closest('button'); if (b && !touch) loadPlane(b.dataset.id).catch(() => {}); }; $('fleet').innerHTML = Object.keys(FLEET).map((g) => `<button role="tab" data-g="${g}">${g}</button>`).join(''); $('fleet').onclick = (e) => { const g = e.target.dataset?.g; if (g && !FLEET[g].includes(opt.plane)) choose(FLEET[g][0]); };
   $('o-time').onclick = (e) => e.target.dataset?.v && setTime(e.target.dataset.v); $('o-mode').onclick = (e) => { const v = e.target.dataset?.v; if (v) { opt.mode = v; syncUi(); } };
   document.querySelectorAll('select[data-k]').forEach((q) => (q.onchange = () => (q.dataset.k === 'start' ? (opt.start = q.value) : setEnv(q.dataset.k, q.value))));
-  $('go').onclick = () => startFlight(); $('pausebtn').onclick = () => pause(true); $('p-resume').onclick = () => pause(false); $('p-restart').onclick = () => startFlight(); $('p-menu').onclick = toMenu; $('mini').onclick = () => action('map'); $('mapclose').onclick = () => action('map'); $('mapvarda').onclick = () => { const o = opt.start; opt.start = 'varda'; const at = spawn(); opt.start = o; startFlight(at); }; $('p-replay').onclick = openReplay; $('p-photo').onclick = openPhoto;
+  $('go').onclick = () => startFlight(); $('pausebtn').onclick = () => pause(true); $('p-resume').onclick = () => pause(false); $('p-restart').onclick = again; $('gotour').onclick = startTour; $('p-tour').onclick = () => { if (tour.on) { tour.stop(); gates.hide(); pause(false); } else startTour(); }; $('d-again').onclick = startTour; $('d-free').onclick = freeFly; $('d-replay').onclick = openReplay; $('d-menu').onclick = toMenu; $('p-menu').onclick = toMenu; $('mini').onclick = () => action('map'); $('mapclose').onclick = () => action('map'); $('mapvarda').onclick = () => { const o = opt.start; opt.start = 'varda'; const at = spawn(); opt.start = o; startFlight(at); }; $('p-replay').onclick = openReplay; $('p-photo').onclick = openPhoto;
   $('r-cam').innerHTML = Object.entries(SHOTS).map(([k, n]) => `<option value="${k}">${n}</option>`).join(''); $('r-cam').onchange = (e) => { dir.kind = e.target.value; e.target.blur(); }; $('r-sp').onchange = (e) => { rp.speed = +e.target.value; e.target.blur(); }; $('r-close').onclick = () => closeReplay(); $('r-photo').onclick = openPhoto;
   $('r-play').onclick = (e) => { rp.play = !rp.play; if (rp.play && rp.t >= rec.len) { rp.t = 0; dir.reset(); fx.clear(); } rp.end = 0; e.target.textContent = rp.play ? '❚❚' : '▶'; e.target.blur(); wakeBar(); }; $('r-t').oninput = (e) => { rp.t = +e.target.value; dir.reset(); fx.clear(); wakeBar(); }; $('r-t').onchange = (e) => e.target.blur();
   $('r-vid').onclick = (e) => { e.target.blur(); if (vid.on) return vid.stop(); sound.start(ac.spec.sound); rp.play = true; if (rp.t > rec.len - 1) { rp.t = 0; dir.reset(); } $('r-play').textContent = '❚❚'; vid.start(renderer.domElement, sound, (f) => { $('r-vid').textContent = 'Video kaydet'; $('r-vid').classList.remove('on'); if (state === 'replay') { rp.play = false; $('r-play').textContent = '▶'; } if (f.size) showShot(f); }); e.target.textContent = 'Kaydı bitir'; e.target.classList.add('on'); };
   addEventListener('pointermove', () => state === 'replay' && wakeBar()); $('f-zoom').oninput = (e) => (ph.fov = 75 * Math.pow(0.13, +e.target.value) + 2); $('f-roll').oninput = (e) => (ph.roll = +e.target.value); $('f-hour').oninput = (e) => setTime(+e.target.value); $('f-snap').onclick = (e) => { e.target.blur(); snap(); }; $('f-close').onclick = () => closePhoto(); $('sh-x').onclick = () => ($('shot').hidden = true);
   $('s-hour').oninput = (e) => setTime(+e.target.value); $('s-inv').onchange = (e) => { input.invert = e.target.checked; store.set('inv', input.invert); }; $('s-snd').onchange = (e) => { sound.on = e.target.checked; store.set('snd', sound.on); };
-  $('s-real').onchange = (e) => { opt.mode = e.target.checked ? 'real' : 'easy'; if (!ac.crashed) { const at = ac.ground ? null : { x: ac.pos[0], z: ac.pos[2], heading: ac.heading, alt: Math.max(ac.pos[1], world.height(ac.pos[0], ac.pos[2]) + 150) }; startFlight(at); } };
+  $('s-real').onchange = (e) => { opt.mode = e.target.checked ? 'real' : 'easy'; if (tour.on) startTour(); else if (!ac.crashed) { const at = ac.ground ? null : { x: ac.pos[0], z: ac.pos[2], heading: ac.heading, alt: Math.max(ac.pos[1], world.height(ac.pos[0], ac.pos[2]) + 150) }; startFlight(at); } };
   $('s-q').onchange = (e) => { store.set('q', e.target.value); if (P.has('q')) { const u = new URL(location.href); u.searchParams.set('q', e.target.value); location.href = u; } else location.reload(); };
   $('map').onclick = (e) => { const r = $('map').getBoundingClientRect(), x = -12400 + ((e.clientX - r.left) / r.width) * 24800, z = -11000 + ((e.clientY - r.top) / r.height) * 19800; startFlight({ x, z, heading: ac.heading, alt: world.height(x, z) + (ac.spec.vCruise > 100 ? 450 : 280) }); };
   const v = $('view'); let d = null; v.onpointerdown = (e) => { d = [e.clientX, e.clientY]; v.setPointerCapture(e.pointerId); }; v.onpointermove = (e) => { if (!d) return; if (ph) { ph.a -= (e.clientX - d[0]) * 0.006; ph.el = Math.max(-1.4, Math.min(1.45, ph.el + (e.clientY - d[1]) * 0.005)); d = [e.clientX, e.clientY]; return; } orb.x -= (e.clientX - d[0]) * 0.006; orb.y = Math.max(-0.5, Math.min(1.2, orb.y + (e.clientY - d[1]) * 0.005)); orb.t = 2.5; d = [e.clientX, e.clientY]; }; v.onpointerup = v.onpointercancel = () => (d = null); v.addEventListener('wheel', (e) => { e.preventDefault(); if (ph) { ph.r = Math.max(ac.spec.cam * 0.35, Math.min(600, ph.r * Math.exp(e.deltaY * 0.001))); return; } orb.zoom = Math.max(0.5, Math.min(4, orb.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: false });
@@ -127,6 +153,7 @@ function bindUi() {
 function syncUi() {
   const G = Object.keys(FLEET).find((g) => FLEET[g].includes(opt.plane)); document.querySelectorAll('#fleet button').forEach((b) => b.setAttribute('aria-selected', b.dataset.g === G));
   document.querySelectorAll('#planes button').forEach((b) => { b.hidden = !FLEET[G].includes(b.dataset.id); const on = b.dataset.id === opt.plane; b.setAttribute('aria-checked', on); if (on && state === 'menu' && innerWidth < 820) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }); document.querySelectorAll('select[data-k]').forEach((q) => (q.value = opt[q.dataset.k])); for (const [id, key] of [['o-time', 'time'], ['o-mode', 'mode']]) $(id).querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === opt[key]));
+  { const b = bestOf(); $('gotour').innerHTML = `Seyhan Turu<small>${b ? 'en iyi ' + clock(b.t) : 'süreli kapı parkuru'}</small>`; }
   $('modehint').textContent = `${SPECS[opt.plane].blurb} ${opt.mode === 'easy' ? 'Kolay: tuşu bırakınca uçak kendi düzelir.' : 'Gerçekçi: perdövites, flap, iniş takımı ve sert iniş hesaba katılır.'}`; { const h = world.hourTarget; $('s-hour').value = h; $('s-hourv').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`; } $('s-real').checked = opt.mode === 'real'; $('s-inv').checked = input.invert; $('s-snd').checked = sound.on; $('s-q').value = qname;
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); hud.resize(); if (state === 'map') hud.drawBig($('map'), ac); }
@@ -171,15 +198,15 @@ function frame(dt) {
     const i = input.read(dt); if (input.throttleSet !== null) ac.throttle = input.throttleSet; ac.brake = i.brake; const T0 = ac.touch; ac.update(dt, i); if (i.throttleRate) input.throttleSet = null;
     if (opt.mode === 'easy' && ac.spec.retract) ac.gearDown = ac.ground || (ac.agl < 180 && ac.speed < ac.spec.vApp * 1.5);
     if (ac.touch && ac.touch !== T0) { const f = ac.touch.fpm; toast(`İniş: ${f < 130 ? 'tüy gibi' : f < 300 ? 'yumuşak' : f < 600 ? 'biraz sert' : 'çok sert'} (${f} ft/dk)`); sound.burst(1900, 0.5, 0.35); }
-    if (ac.crashed && !crashT) { crashT = 1e-3; fx.boom(ac.pos); sound.burst(140, 2.5, 1.6); toast(ac.crashed); } if (crashT) { crashT += dt; if (opt.mode === 'easy' && crashT > 1.9) { const p = ac.pos, why = ac.crashed; startFlight({ x: p[0], z: p[2], heading: ac.heading, alt: world.height(p[0], p[2]) + 330 }, true); $('keys').classList.add('off'); toast(`${why}. Yeniden havadasın.`); } else if (opt.mode === 'real' && crashT > 2.2) pause(true, ac.crashed, 'R ile aynı yerden yeniden başlayabilirsin.'); }
-    if (smoke && !ac.crashed) emitSmoke(dt); rec.push(dt, ac, smoke);
+    if (ac.crashed && !crashT) { crashT = 1e-3; fx.boom(ac.pos); sound.burst(140, 2.5, 1.6); toast(ac.crashed); } if (crashT) { crashT += dt; if (tour.on && crashT > 1.3) { const why = ac.crashed; startFlight(tour.resume(), true); tour.last = null; $('keys').classList.add('off'); toast(`${why}. Son kapıdan devam, süre işliyor.`, 2200); } else if (opt.mode === 'easy' && crashT > 1.9) { const p = ac.pos, why = ac.crashed; startFlight({ x: p[0], z: p[2], heading: ac.heading, alt: world.height(p[0], p[2]) + 330 }, true); $('keys').classList.add('off'); toast(`${why}. Yeniden havadasın.`); } else if (opt.mode === 'real' && crashT > 2.2) pause(true, ac.crashed, 'R ile aynı yerden yeniden başlayabilirsin.'); }
+    if (smoke && !ac.crashed) emitSmoke(dt); rec.push(dt, ac, smoke); tourStep(dt); if (state !== 'fly') return;
     if (!ac.crashed) { const q = world.life.strike(ac.pos, ac.spec.b * 0.38); if (q) ac.crash(`Başka bir uçağa çarptın (${q.name})`); }
     placeT -= dt; if (placeT < 0) { placeT = 0.6; const n = hud.nearest(ac.pos[0], ac.pos[2]), s = !world.terrain.inCity(ac.pos[0], ac.pos[2]), vd = Math.hypot(ac.pos[0] - world.varda.cx, ac.pos[2] - world.varda.cz) < 6000; $('place').innerHTML = vd ? 'Hacıkırı<small>Karaisalı, Varda Köprüsü (1912)</small>' : n ? `${n}<small>Adana</small>` : s ? 'Çukurova<small>Şehrin dışındasın, M ile geri dönebilirsin</small>' : 'Adana'; }
   }
   else if (state === 'replay') replayFrame(dt);
-  model.group.position.set(...ac.pos); model.group.quaternion.set(...ac.q); const run = state !== 'pause' && state !== 'map'; if (run) { const E = envMap(), fd = state === 'photo' ? 0 : state === 'replay' ? (rp.play ? dt * rp.speed : 0) : dt; world.life.env = E; model.update(fd, ac, E); fx.update(fd); if (state === 'photo') photoCamera(dt); else if (state === 'replay') { model.group.visible = true; const f = dir.place(cam, rp.t, fd, rec, ac, rp.probe), g = world.height(cam.position.x, cam.position.z) + 1.5; if (cam.position.y < g) { cam.position.y = g; } cam.fov = Math.min(80, f * (cam.aspect < 1 ? 1.25 : 1)); } else camera(dt); }
+  model.group.position.set(...ac.pos); model.group.quaternion.set(...ac.q); const run = state !== 'pause' && state !== 'map'; if (run) { const E = envMap(), fd = state === 'photo' ? 0 : state === 'replay' ? (rp.play ? dt * rp.speed : 0) : dt; world.life.env = E; model.update(fd, ac, E); fx.update(fd); gates.update(fd); gates.g.visible = state === 'fly' && (tour.on || doneT > 0); if (state === 'photo') photoCamera(dt); else if (state === 'replay') { model.group.visible = true; const f = dir.place(cam, rp.t, fd, rec, ac, rp.probe), g = world.height(cam.position.x, cam.position.z) + 1.5; if (cam.position.y < g) { cam.position.y = g; } cam.fov = Math.min(80, f * (cam.aspect < 1 ? 1.25 : 1)); } else camera(dt); }
   const cine = state === 'photo' || state === 'replay'; cam.near = cine ? 0.8 : camMode === 1 && state !== 'menu' ? 0.5 : Math.max(1, Math.min(6, ac.agl / 60)); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); world.ui = dt; world.update(!run || state === 'photo' ? 0 : state === 'replay' ? (rp.play ? dt * rp.speed : 0) : dt, cam, state === 'photo' && ph.r > 400 ? cam.position : model.group.position); U.uPx.value = (renderer.getDrawingBufferSize(new THREE.Vector2()).y / 1080) * (58 / cam.fov); if (world.pitchMat) world.pitchMat.emissiveIntensity = world.night * 0.9;
-  if (state === 'fly') { hud.t += dt; hud.draw(ac, cam, camMode, touch); if ((sim.f = (sim.f || 0) + 1) % 2) hud.drawMini(ac); if (touch) { $('thr').firstElementChild.style.height = ac.throttle * 100 + '%'; $('thr').lastElementChild.textContent = `Gaz %${Math.round(ac.throttle * 100)}`; } }
+  if (state === 'fly') { hud.t += dt; $('game').classList.toggle('tour', tour.on || doneT > 0); hud.draw(ac, cam, camMode, touch, tour.gate); if ((sim.f = (sim.f || 0) + 1) % 2) hud.drawMini(ac, tour.on ? tour.c.gates : null, tour.i); if (touch) { $('thr').firstElementChild.style.height = ac.throttle * 100 + '%'; $('thr').lastElementChild.textContent = `Gaz %${Math.round(ac.throttle * 100)}`; } }
   sound.update(ac, !cine && camMode === 1, state !== 'fly' && !(state === 'replay' && rp.play), world.weather.now.rain); const inside = state !== 'menu' && !cine && camMode === 1 && !ac.crashed; if (inside && cockpit?.id !== opt.plane) { cockpit?.dispose(); cockpit = new Cockpit(opt.plane); cockpit.id = opt.plane; }
   if (qname === 'medium' && post) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = (sim.sh = !sim.sh); } // gölge iki karede bir
   render(run ? dt : 0, inside);
@@ -196,6 +223,6 @@ function loop(t) {
   else if (ms > 25 && dpr > 0.7) { perf.from = dpr; perf.ms = ms; dpr = Math.max(0.7, dpr * 0.8); } else if (ms < 17.5 && dpr < maxDpr && (sim.up = (sim.up || 0) + 1) > 4) { dpr = Math.min(maxDpr, dpr * 1.12); sim.up = 0; }
   if (old !== dpr) resize();
 }
-Object.assign(sim, { frame, startFlight, setPlane, setTime, setEnv, action, opt, rec, snap, setCam(m) { camMode = m; tower = null; } }); Object.defineProperties(sim, { ph: { get: () => ph }, rp: { get: () => rp } });
+Object.assign(sim, { frame, startFlight, startTour, tour, course, SPECS, setPlane, setTime, setEnv, action, opt, rec, snap, setCam(m) { camMode = m; tower = null; } }); Object.defineProperties(sim, { ph: { get: () => ph }, rp: { get: () => rp } });
 Object.defineProperties(sim, { state: { get: () => state }, input: { get: () => input } });
 boot().catch(fail);

@@ -10,6 +10,10 @@ Three.js ile tarayıcıda çalışan, üyeliksiz uçuş simülatörü. Şehir ge
 - **Dinamik:** Kolay (kendini düzeltir) / Gerçekçi (perdövites, flap, iniş takımı, sert iniş)
 - **Başlangıç:** havada, Şakirpaşa pisti, İncirlik pisti veya Varda Köprüsü. Haritadan (M) istediğin noktaya geçebilirsin.
 
+## Seyhan Turu
+
+Nehir boyunca süreli kapı parkuru; menüden, duraklatma ekranından veya `?tour` ile başlar. Kaçan kapı 5 saniye ekler, kaza son kapıya döndürür, R baştan başlatır. En iyi süre uçak ve uçuş moduna göre yalnızca tarayıcıda saklanır. Savaş jetleri ve A320 daha geniş virajlı bir parkur uçar. Serbest uçuş değişmedi.
+
 ## Çalıştırma
 
 Derleme adımı yoktur; klasörü herhangi bir statik sunucu yayınlayabilir.
@@ -43,6 +47,7 @@ Telefonda ekran kumandası, bilgisayarda oyun kolu da çalışır. Adres seçene
 | `src/detail.js` | uçağın yakınındaki balkon, klima, güneş enerjisi, park etmiş araçlar |
 | `src/weather.js` | güneşin yeri, gökyüzü renkleri, hava durumu, rüzgâr |
 | `src/life.js`, `src/varda.js` | trafik, tren, tekne ve uçaklar; Varda Köprüsü ve vadisi |
+| `src/tour.js`, `src/gates.js` | Seyhan Turu: kurallar ve süreler, halkaların çizimi |
 | `src/replay.js` | uçuş kaydı, tekrar kameraları, fotoğraf ve video |
 | `src/post.js` | HDR, parlama (bloom) ve ton eşleme |
 | `src/ucak.js`, `src/planes.js`, `data/ucak/` | uçak modelleri: yükleme, menteşeler, boya, pervane, art yakıcı |

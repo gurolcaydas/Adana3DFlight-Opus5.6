@@ -18,5 +18,7 @@ export class Sound {
     else { s(this.a.f, 40 + e * 30); s(this.b.f, 900 + e * 2300); s(this.a.g, 0.02 * live); s(this.b.g, (0.006 + e * 0.008) * live); s(this.rum.g, (0.12 + e * 0.6) * live); s(this.rum.f, 150 + e * 650); }
     s(this.rain.g, rain * (inside ? 0.05 : 0.03) * (0.7 + 0.6 * V)); s(this.wind.g, Math.min(0.35, V * V * 0.35) * (inside ? 0.7 : 1)); s(this.wind.f, 300 + V * 900); s(this.horn.g, a.stalled && !a.crashed ? 0.05 : 0);
   }
+  /** Kısa nota dizisi (tur kapıları) */
+  chime(F) { if (!this.cx || !this.on) return; const c = this.cx; F.forEach((f, i) => { const t = c.currentTime + i * 0.09, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32); o.connect(g).connect(this.out); o.start(t); o.stop(t + 0.35); }); }
   burst(f, g, d) { if (!this.cx || !this.on) return; const c = this.cx, s = c.createBufferSource(); s.buffer = this.nb; const l = c.createBiquadFilter(); l.type = 'bandpass'; l.frequency.value = f; const q = c.createGain(); q.gain.setValueAtTime(g, c.currentTime); q.gain.exponentialRampToValueAtTime(0.001, c.currentTime + d); s.connect(l).connect(q).connect(this.out); s.start(); s.stop(c.currentTime + d); }
 }
