@@ -55,7 +55,8 @@ python3 -m venv .venv && .venv/bin/pip install pyarrow shapely numpy scipy pillo
 
 ## Gerçeklik sınırları
 
-- Bina tabanları gerçek, **yüksekliklerin yalnızca 910'u kayıtlı**; kalanı semt, taban alanı ve komşu binalardan tahmin edilir.
+- Bina tabanları gerçek. Yüksekliklerin 910'u haritada kayıtlı; merkezde (35.316-35.364 D, 36.961-37.009 K) yaklaşık 12 bin bina uydu stereo çiftinden ölçüldü, haritada olmayan yaklaşık 190 yüksek blok aynı yolla eklendi. Kalanı semt, taban alanı ve komşu binalardan **tahmin** edilir.
+- `tools/heights.json`: ölçülen yükseklikler, eklenen bloklar, elle modellenen Hilton ve Sheraton. Ölçümde Maxar Open Data (17 Ekim 2022, CC BY-NC 4.0) kullanıldı; görüntünün kendisi depoda yok. **Ticari kullanımdan önce bu lisansı denetleyin.**
 - Cepheler, balkonlar, çatıdaki güneş enerjisi sistemleri ve park etmiş araçlar temsilidir; ağaçların bir kısmı uydu görüntüsündeki yeşilliğe göre yerleştirilir. Sabancı Merkez Camii, Taşköprü, Büyük Saat ve Yeni Adana Stadyumu ayrıca modellenmiştir.
 - Seyrüsefer veya uçuş eğitimi için kullanılamaz.
 

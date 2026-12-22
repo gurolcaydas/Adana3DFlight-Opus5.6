@@ -108,7 +108,14 @@ if os.path.exists(f"{tmp}/region.npy"):
     Image.fromarray((im * (1 - m) + sea * m).astype(np.uint8)).save(f"{out}/region.webp", quality=70, method=4)
 
 # ---------- binalar ----------
-bg, ba = load("building", ["height", "num_floors", "class", "names", "is_underground"])
+bg, ba = load("building", ["id", "height", "num_floors", "class", "names", "is_underground"])
+# heights.json: uydu stereo çiftinden ölçülen yükseklikler (h), haritada olmayan yüksek bloklar ve elle modellenen oteller (add)
+FIX = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "heights.json")))
+add = np.array([shapely.Polygon([((a - LON0) * KX, (LAT0 - b) * KY) for a, b in e["p"]]) for e in FIX["add"]])
+gone = set(FIX["drop"]); nadd = len(add); bg = np.concatenate([bg, add])
+for c, v in (("id", None), ("height", None), ("num_floors", None), ("class", None), ("names", None), ("is_underground", False)): ba[c] = list(ba[c]) + [v] * nadd
+for k, e in enumerate(FIX["add"]): ba["height"][k - nadd] = e["h"]
+ba["height"] = [FIX["h"].get(i, h) for i, h in zip(ba["id"], ba["height"])]
 area = shapely.area(bg); cen = shapely.get_coordinates(shapely.centroid(bg)); N = len(bg)
 known = np.array([h if h else (f * 3.1 + 1 if f else np.nan) for h, f in zip(ba["height"], ba["num_floors"])], float)
 cls = np.array([c or "" for c in ba["class"]])
@@ -128,7 +135,7 @@ near = (kw * kf).sum(1) / np.maximum(kw.sum(1), 1e-12); nw = np.minimum(np.isfin
 floors = zone * (1 - nw) + near * nw
 u = rng.random(N)
 F = np.select([area < 45, area < 90, area < 160, area < 800, area < 1500],
-              [np.ones(N), np.minimum(1 + 2 * u, floors * .5), np.minimum(floors * (.45 + .4 * u), 6), floors * (.7 + .55 * u), np.minimum(floors * (.4 + .4 * u), 6)], 2 + u)
+              [np.ones(N), np.minimum(1 + 2 * u, floors * .5), np.minimum(floors * (.45 + .4 * u), 6), floors * (.7 + .55 * u), floors * (.55 + .5 * u)], 2 + u)
 F = np.maximum(1, np.round(F)); est = F * 3.1 + .8
 est = np.where(area > 1500, 7 + 5 * u, est)
 fix = {"apartments": np.maximum(est, floors * 3.1 * (.85 + .3 * u)), "house": 3.6 + 3.2 * (u > .5), "detached": 3.6 + 3.2 * (u > .5), "mosque": 8 + np.minimum(np.sqrt(area) * .12, 5),
@@ -140,6 +147,9 @@ print("yükseklik: bilinen", int((~np.isnan(known)).sum()), "tahmini", int(np.is
 MOSQUE = (35.33406659882496, 36.9917050879616); CLOCK = (35.33017729314731, 36.98386528721187)
 sp = [((a - LON0) * KX, (LAT0 - b) * KY, r) for (a, b), r in ((MOSQUE, 60), (CLOCK, 8))]
 type_ = np.select([cls == "mosque", np.isin(cls, ["industrial", "hangar", "supermarket", "retail", "silo", "greenhouse", "roof", "bunker", "shelter"]) | (area > 1500)], [2, 1], 0)
+big = set(FIX["big"]); type_ = np.where([i in big for i in ba["id"]], 3, type_)   # 3: otel, hastane, kamu ya da iş merkezi cephesi
+type_[-nadd:] = [e["t"] for e in FIX["add"]]
+seeds = {len(bg) - nadd + k: e["s"] for k, e in enumerate(FIX["add"]) if "s" in e}   # aynı binanın parçaları aynı renkte
 runway_zone = shapely.union_all([shapely.LineString([r["a"], r["b"]]).buffer(60, cap_style="flat") for r in air["runways"]])
 bad = shapely.intersects(bg, runway_zone)
 tiles = collections.defaultdict(list); mosques = []
@@ -149,7 +159,7 @@ order = np.argsort(-(np.sqrt(area) * height))
 cnt = 0
 for k in order:
     cx, cz = cen[k]
-    if area[k] < 16 or bad[k] or ba["is_underground"][k] or not (X0 < cx < X1 and Z0 < cz < Z1): continue
+    if area[k] < 16 or bad[k] or ba["id"][k] in gone or ba["is_underground"][k] or not (X0 < cx < X1 and Z0 < cz < Z1): continue
     if any(math.hypot(cx - a, cz - b) < r for a, b, r in sp): continue
     for p in getattr(sg[k], "geoms", [sg[k]]):
         if p.geom_type != "Polygon" or p.is_empty: continue
@@ -160,7 +170,7 @@ for k in order:
         o = np.array([X0 + (t[0] + .5) * TILE, Z0 + (t[1] + .5) * TILE])
         v = np.round((c - o) * 10); 
         if np.abs(v).max() > 32000: continue
-        tiles[t].append(struct.pack("<BBBB", len(c), int(round(min(height[k], 127) * 2)), type_[k], int(rng.integers(256))) + v.astype("<i2").tobytes()); cnt += 1
+        tiles[t].append(struct.pack("<BBBB", len(c), int(round(min(height[k], 127) * 2)), type_[k], seeds.get(k, int(rng.integers(256)))) + v.astype("<i2").tobytes()); cnt += 1
     if type_[k] == 2: mosques.append((cx, cz, math.sqrt(area[k]), height[k]))
 head, body, off = [], b"", 0
 parts = []

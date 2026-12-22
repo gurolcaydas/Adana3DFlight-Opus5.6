@@ -92,13 +92,13 @@ export function buildingMaterial() {
     color: `
     float part=floor(vD.x+.5),seed=floor(vD.y+.5),typ=floor(vD.z+.5),fl=floor(vD.w+.5); vec3 col; gLit=0.;gGls=0.;gWin=vec3(0.);
     float dist=length(cameraPosition-vWp); vec3 wall=wallCol(seed);
-    if(typ>.5&&typ<1.5) wall=mix(vec3(.62,.63,.63),vec3(.45,.50,.56),h11(seed));
+    if(typ>.5&&typ<1.5) wall=mix(vec3(.62,.63,.63),vec3(.45,.50,.56),h11(seed)); if(typ>2.5) wall=mix(vec3(.74,.73,.70),vec3(.62,.57,.49),h11(seed));
     if(part<.5){
       if(vB.y>fl||!gl_FrontFacing){ col=mix(wall*.92,vec3(.40,.385,.36),gl_FrontFacing?.12:.6)*(.8+.3*texture2D(uNoise,vWp.xz*.11).r); if(vB.y>fl+.22) col*=1.12; }
       else {
       vec2 c=floor(vB),f=fract(vB),w=fwidth(vB); float far=smoothstep(.25,.75,max(w.x,w.y)),near=smoothstep(.09,.02,max(w.x,w.y));
       vec2 aa=w*.7+.001; float style=mod(seed,5.); bool ind=typ>.5&&typ<1.5; float k3=mod(c.x+floor(seed/7.),3.); bool bal=style>1.5&&typ<.5&&fl>2.5&&k3>.5&&c.y>.5;
-      float x0=style<1.5?.17:.25,y0=.30,y1=.80; if(ind){x0=.08;y0=.55;y1=.82;} if(bal){x0=.14;y0=.02;y1=.80;}
+      float x0=style<1.5?.17:.25,y0=.30,y1=.80; if(ind){x0=.08;y0=.55;y1=.82;} if(typ>2.5){x0=.03;y0=.30;y1=.84;} if(bal){x0=.14;y0=.02;y1=.80;}
       float win=smoothstep(x0-aa.x,x0+aa.x,f.x)*smoothstep(1.-x0+aa.x,1.-x0-aa.x,f.x)*smoothstep(y0-aa.y,y0+aa.y,f.y)*smoothstep(y1+aa.y,y1-aa.y,f.y);
       float avg=(1.-2.*x0)*(y1-y0); win=mix(win,avg,far);
       float shop=step(3.5,fl)*step(c.y,.5)*step(typ,.5); win=max(win,shop*.8*smoothstep(.02,.1,f.x)*smoothstep(.92,.84,f.y)*(1.-far*.4));
