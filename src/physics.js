@@ -156,7 +156,7 @@ export class Aircraft {
     const rp = -w[2], rq = w[0], rr = -w[1], hb2 = s.b / (2 * Math.max(V, 12)), hc2 = s.c / (2 * Math.max(V, 12)), au = this.authority(V);
     this.trim = clamp(this.trim + this.elev * 0.10 * h * (this.ground ? 0 : 1), -0.9, 0.9); // tuşu bırakınca kuvvet kalmasın diye otomatik trim
     let de = clamp(this.elev + this.trim, -1.3, 1.3) * au * 0.42;
-    if (al > a0 - 3 * DEG && s.maxG > 5 && de > 0) de *= clamp((a0 - al) / (3 * DEG), 0, 1);                 // F-16 hücum açısı sınırlayıcı
+    if (al > a0 - 3 * DEG && s.fbw && de > 0) de *= clamp((a0 - al) / (3 * DEG), 0, 1);                 // F-16 ve KAAN: hücum açısı sınırlayıcı
     const lat = clamp(1.6 * s.vStall / Math.max(V, 1), 0.25, 1), stl = 1 - 0.6 * sg;
     const Cl = s.Clb * be + (s.Clp * stl * rp + s.Clr * rr) * hb2 + s.Clda * this.ail * 0.35 * Math.sqrt(lat) * stl + sg * 0.012 * Math.sin(t * 2.1);
     const Cm = s.Cma * al * (1 + sg) - f * 0.05 + s.Cmq * rq * hc2 * 2 + s.Cmde * de;

@@ -1,85 +1,9 @@
-// Uçak modelleri: kesitlerden örülen gövde ve kanatlar, hareketli kumanda yüzeyleri, ışıklar.
+// Uçak modelleri ve her karede hareket eden parçaları. Tarihî uçaklar ve savaş jetleri hangar.js içindedir.
 import * as THREE from 'three';
 import { SPECS } from './specs.js';
 import { U } from './shaders.js';
-const V3 = THREE.Vector3, v = (x, y, z) => new V3(x, y, z);
-
-// Üçgen yönünü hacim işaretinden düzeltir: dış yüz hep dışarı baksın
-function outward(g) {
-  const p = g.attributes.position.array, ix = g.index.array; let cx = 0, cy = 0, cz = 0, V = 0; const n = p.length / 3; for (let i = 0; i < p.length; i += 3) { cx += p[i] / n; cy += p[i + 1] / n; cz += p[i + 2] / n; }
-  for (let i = 0; i < ix.length; i += 3) { const [a, b, c] = [ix[i] * 3, ix[i + 1] * 3, ix[i + 2] * 3], ax = p[a] - cx, ay = p[a + 1] - cy, az = p[a + 2] - cz, bx = p[b] - cx, by = p[b + 1] - cy, bz = p[b + 2] - cz, dx = p[c] - cx, dy = p[c + 1] - cy, dz = p[c + 2] - cz; V += ax * (by * dz - bz * dy) + ay * (bz * dx - bx * dz) + az * (bx * dy - by * dx); }
-  if (V < 0) for (let i = 0; i < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; } return g;
-}
-function loft(sections, { seg = 32, exp = 2, sub = 5 } = {}) { // [z, yarı en, yarı boy, y, üs]
-  const n = sections.length, S = [], get = (i) => sections[Math.max(0, Math.min(n - 1, i))];
-  for (let i = 0; i < n - 1; i++) for (let k = 0; k < sub; k++) { const t = k / sub, [a, b, c, d] = [get(i - 1), get(i), get(i + 1), get(i + 2)]; S.push([0, 1, 2, 3, 4].map((q) => { const f = (s) => s[q] ?? exp; if (q === 0) return b[0] + (c[0] - b[0]) * t; const h = c[0] - b[0] || 1e-3, m0 = i ? ((f(c) - f(a)) / (c[0] - a[0] || 1)) * h : f(c) - f(b), m1 = i < n - 2 ? ((f(d) - f(b)) / (d[0] - b[0] || 1)) * h : f(c) - f(b), t2 = t * t, t3 = t2 * t; const r = (2 * t3 - 3 * t2 + 1) * f(b) + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * f(c) + (t3 - t2) * m1; return q === 1 || q === 2 ? Math.max(r, 0.004) : r; })); }
-  S.push([...sections[n - 1].slice(0, 4), sections[n - 1][4] ?? exp]);
-  const pos = [], uv = [], idx = [], z0 = S[0][0], L = S[S.length - 1][0] - z0, w = seg + 1;
-  for (const [z, a, b, y, e] of S) for (let j = 0; j <= seg; j++) { const t = (j / seg) * 6.283185, s = Math.sin(t), c = -Math.cos(t), p = 2 / e; pos.push(Math.sign(s) * Math.abs(s) ** p * a, y + Math.sign(c) * Math.abs(c) ** p * b, z); uv.push((z - z0) / L, j / seg); }
-  for (let i = 0; i < S.length - 1; i++) for (let j = 0; j < seg; j++) { const a = i * w + j; idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); outward(g); g.computeVertexNormals();
-  const N = g.attributes.normal; for (let i = 0; i < S.length; i++) { const a = i * w, b = a + seg, q = new V3().fromBufferAttribute(N, a).add(new V3().fromBufferAttribute(N, b)).normalize(); N.setXYZ(a, q.x, q.y, q.z); N.setXYZ(b, q.x, q.y, q.z); } return g;
-}
-// Kanat dilimi: P0/P1 hücum kenarı noktaları, c0/c1 veter, th kalınlık oranı, f0..f1 veter aralığı, up kalınlık yönü
-const thick = (x) => 5 * (0.2969 * Math.sqrt(x) - 0.126 * x - 0.3516 * x * x + 0.2843 * x ** 3 - 0.1036 * x ** 4);
-function slab(P0, P1, c0, c1, th, f0 = 0, f1 = 1, up = v(0, 1, 0), origin = null, camber = 0.018) {
-  const n = 9, prof = []; for (let i = 0; i <= n; i++) { const q = i / n, x = f0 + (f1 - f0) * (f0 === 0 ? 1 - Math.cos((q * Math.PI) / 2) : q); prof.push([x, thick(x) * th + camber * Math.sin(Math.PI * x)]); } for (let i = n; i >= 0; i--) { const x = prof[i][0]; prof.push([x, -thick(x) * th + camber * Math.sin(Math.PI * x)]); }
-  const ring = (P, c) => prof.map(([x, y]) => new V3(P.x, P.y, P.z + x * c).addScaledVector(up, y * c)), A = ring(P0, c0), B = ring(P1, c1), pos = [], idx = [], m = prof.length, o = origin || v(0, 0, 0); for (const p of [...A, ...B, ...A, ...B]) pos.push(p.x - o.x, p.y - o.y, p.z - o.z);
-  const flip = new V3().subVectors(P1, P0).cross(v(0, 0, 1)).dot(up) > 0; const T = (a, b, c) => (flip ? idx.push(a, c, b) : idx.push(a, b, c)); for (let i = 0; i < m; i++) { const j = (i + 1) % m; T(i, j, m + i); T(j, m + j, m + i); } for (let i = 1; i < m - 1; i++) { T(2 * m, 2 * m + i + 1, 2 * m + i); T(3 * m, 3 * m + i, 3 * m + i + 1); }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); outward(g); g.computeVertexNormals(); return g;
-}
-const flagCanvas = () => { const c = document.createElement('canvas'); c.width = 192; c.height = 128; const x = c.getContext('2d'); x.fillStyle = '#e30a17'; x.fillRect(0, 0, 192, 128); x.fillStyle = '#fff'; x.beginPath(); x.arc(64, 64, 32, 0, 7); x.fill(); x.fillStyle = '#e30a17'; x.beginPath(); x.arc(72, 64, 25.6, 0, 7); x.fill(); x.fillStyle = '#fff'; x.beginPath(); for (let i = 0; i < 5; i++) { const a = Math.PI + (i * 4 * Math.PI) / 5; x.lineTo(108.7 + 16 * Math.cos(a), 64 + 16 * Math.sin(a)); } x.fill(); return c; };
-
-class Kit {
-  constructor() { this.g = new THREE.Group(); this.surf = { ailL: [], ailR: [], flap: [], elev: [], rud: [] }; this.gear = []; this.props = []; this.flames = []; this.mats = {}; }
-  mat(color, o = {}) { const k = color + JSON.stringify(o); return (this.mats[k] ||= new THREE.MeshStandardMaterial({ color, metalness: 0.15, roughness: 0.38, shadowSide: THREE.DoubleSide, ...o })); }
-  add(geo, mat, x = 0, y = 0, z = 0, parent = this.g) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
-  body(sections, opt, len, paint) { // paint(ctx, X(z), Y(v), W, H)
-    const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d'), z0 = sections[0][0], L = sections[sections.length - 1][0] - z0, X = (z) => ((z - z0) / L) * W, Y = (q) => (1 - q) * H;
-    // iki yanı okunur yazıyla boyar: draw(ctx, k) içinde x = -z*k (k, metre başına piksel; sol yanda işaret ters)
-    const sides = (z, q, draw) => { const kx = W / L; x.save(); x.translate(X(z), Y(q)); x.scale(-1, 1); draw(x, kx); x.restore(); x.save(); x.translate(X(z), Y(1 - q)); x.scale(1, -1); draw(x, -kx); x.restore(); };
-    paint(x, X, Y, W, H, sides); x.lineWidth = 1; const zs = Math.max(0.55, L / 26);
-    for (let z = z0 + zs; z < z0 + L - zs; z += zs) { x.strokeStyle = 'rgba(20,26,32,.20)'; x.beginPath(); x.moveTo(X(z), 0); x.lineTo(X(z), H); x.stroke(); x.strokeStyle = 'rgba(255,255,255,.16)'; x.beginPath(); x.moveTo(X(z) + 1.5, 0); x.lineTo(X(z) + 1.5, H); x.stroke(); }
-    x.strokeStyle = 'rgba(20,26,32,.13)'; for (const q of [0.08, 0.19, 0.33, 0.42, 0.58, 0.67, 0.81, 0.92]) { x.beginPath(); x.moveTo(X(z0 + L * 0.06), Y(q)); x.lineTo(X(z0 + L * 0.95), Y(q)); x.stroke(); }
-    let sd = 5; const rn = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); for (let i = 0; i < 240; i++) { const a = rn() * W, b = rn() * H, l = 20 + rn() * 130, g = x.createLinearGradient(a, 0, a + l, 0); g.addColorStop(0, `rgba(40,34,26,${0.05 + rn() * 0.06})`); g.addColorStop(1, 'rgba(40,34,26,0)'); x.fillStyle = g; x.fillRect(a, b, l, 1 + rn() * 5); }
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-    const m = new THREE.MeshPhysicalMaterial({ map: t, metalness: 0.05, roughness: 0.42, clearcoat: 0.7, clearcoatRoughness: 0.12, shadowSide: THREE.DoubleSide }); this.bodyMat = m; return this.add(loft(sections, opt), m);
-  }
-  /** İki yanlı kanat; cuts: [ad, açıklık0, açıklık1] hareketli parçalar */
-  wing({ x0, y0, z0, c0, x1, y1, z1, c1, th = 0.12, cut = 0.76, cuts = [], mat, moveMat = mat, camber }) {
-    for (const s of [1, -1]) {
-      const P0 = v(s * x0, y0, z0), P1 = v(s * x1, y1, z1), at = (t) => P0.clone().lerp(P1, t), ch = (t) => c0 + (c1 - c0) * t; this.add(slab(P0, P1, c0, c1, th, 0, cuts.length ? cut : 1, undefined, null, camber), mat);
-      let last = 0; for (const [name, a, b] of [...cuts, [null, 1, 1]]) {
-        if (cuts.length && a > last + 0.002) this.add(slab(at(last), at(a), ch(last), ch(a), th, cut, 1, undefined, null, camber), mat); last = b; if (!name) break;
-        const h0 = at(a).add(v(0, 0, ch(a) * cut)), h1 = at(b).add(v(0, 0, ch(b) * cut)), m = this.add(slab(at(a), at(b), ch(a), ch(b), th * 0.96, cut + 0.004, 1, undefined, h0, camber), moveMat, h0.x, h0.y, h0.z);
-        m.userData.axis = new V3().subVectors(h1, h0).normalize().multiplyScalar(s); this.surf[name === 'ail' ? (s > 0 ? 'ailR' : 'ailL') : name].push(m);
-      }
-    }
-  }
-  fin({ y0, z0, c0, y1, z1, c1, x = 0, x1 = x, th = 0.1, cut = 0.72, mat, rudMat = mat, ra = 0.05, rb = 0.97, rud = true }) {
-    const P0 = v(x, y0, z0), P1 = v(x1, y1, z1), up = v(1, 0, 0), at = (t) => P0.clone().lerp(P1, t), ch = (t) => c0 + (c1 - c0) * t; this.add(slab(P0, P1, c0, c1, th, 0, rud ? cut : 1, up, null, 0), mat); if (!rud) return;
-    this.add(slab(at(0), at(ra), ch(0), ch(ra), th, cut, 1, up, null, 0), mat); this.add(slab(at(rb), at(1), ch(rb), ch(1), th, cut, 1, up, null, 0), mat); const h0 = at(ra).add(v(0, 0, ch(ra) * cut)), h1 = at(rb).add(v(0, 0, ch(rb) * cut)), m = this.add(slab(at(ra), at(rb), ch(ra), ch(rb), th * 0.96, cut + 0.004, 1, up, h0, 0), rudMat, h0.x, h0.y, h0.z); m.userData.axis = new V3().subVectors(h1, h0).normalize(); this.surf.rud.push(m);
-  }
-  flag(x, y, z, w) { const t = new THREE.CanvasTexture((this.fc ||= flagCanvas())); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; const m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.5, polygonOffset: true, polygonOffsetFactor: -2 }); for (const s of [1, -1]) { const p = this.add(new THREE.PlaneGeometry(w, w / 1.5), m, s * x, y, z); p.rotation.y = (s * Math.PI) / 2; p.castShadow = false; } }
-  prop(z, y, r, blades, col = 0x23262a, spin = 0xd8d8d8) {
-    const p = new THREE.Group(); p.position.set(0, y, z); this.g.add(p); const bl = new THREE.Group(); p.add(bl); for (let i = 0; i < blades; i++) { const h = new THREE.Group(); h.rotation.z = (i / blades) * 6.283; bl.add(h); const g = new THREE.BoxGeometry(r * 0.085, r * 0.92, 0.035).translate(0, r * 0.52, 0), a = g.attributes.position; for (let k = 0; k < a.count; k++) { const t = a.getY(k) / r, w = 0.5; const x0 = a.getX(k), z0 = a.getZ(k); a.setXYZ(k, x0 * Math.cos(w * (1 - t)) + z0, a.getY(k), x0 * Math.sin(w * (1.4 - t)) + z0); } this.add(g, this.mat(col), 0, 0, 0, h); }
-    this.add(new THREE.SphereGeometry(r * 0.17, 20, 12).scale(1, 1, 1.7), this.mat(spin, { metalness: 0.7, roughness: 0.25 }), 0, 0, 0, p);
-    const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), G = x.createRadialGradient(64, 64, 6, 64, 64, 64); G.addColorStop(0, 'rgba(30,30,34,.35)'); G.addColorStop(0.86, 'rgba(40,40,44,.16)'); G.addColorStop(0.9, 'rgba(240,190,40,.32)'); G.addColorStop(0.97, 'rgba(240,190,40,.25)'); G.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = G; x.fillRect(0, 0, 128, 128); const d = new THREE.Mesh(new THREE.CircleGeometry(r, 40), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, side: THREE.DoubleSide, depthWrite: false })); d.position.z = -0.03; p.add(d); this.props.push({ bl, d });
-  }
-  wheel(x, y, z, r, w, strutTop, { spat = null, double = 0, col = 0x8b9095, retract = null } = {}) { // y: temas noktası
-    const g = new THREE.Group(); g.position.set(x, strutTop, z); this.g.add(g); const cy = y - strutTop + r, tire = this.mat(0x17181a, { roughness: 0.9, metalness: 0 }), hub = this.mat(0xb8bcc0, { metalness: 0.6 }); for (const o of double ? [-double, double] : [0]) { this.add(new THREE.CylinderGeometry(r, r, w, 20).rotateZ(Math.PI / 2), tire, o, cy, 0, g); this.add(new THREE.CylinderGeometry(r * 0.5, r * 0.5, w * 1.06, 14).rotateZ(Math.PI / 2), hub, o, cy, 0, g); }
-    if (strutTop - y > r) this.add(new THREE.CylinderGeometry(r * 0.17, r * 0.2, -cy, 8).translate(0, cy / 2, 0), this.mat(col), 0, 0, 0, g); if (spat) this.add(loft([[-r * 1.7, 0.02, 0.02, 0], [-r * 1.1, w * 0.75, r * 0.75, 0.02], [0, w * 0.95, r * 0.95, 0.04], [r * 1.3, w * 0.6, r * 0.55, 0.05], [r * 2.3, 0.02, 0.05, 0.05]], { seg: 16 }), spat, 0, cy + r * 0.25, 0, g); this.gear.push({ g, retract }); return g;
-  }
-  strut(a, b, r, mat, squash = 1) { const d = new V3().subVectors(b, a), m = this.add(new THREE.CylinderGeometry(r, r, d.length(), 10).scale(squash, 1, 1), mat); m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(v(0, 1, 0), d.normalize()); return m; }
-  lights(L, R, T, B, land) { // iskele kırmızı, sancak yeşil, kuyruk beyaz, tepe lambası, iniş farı
-    this.lt = []; const mk = (p, col, s, fn) => { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: (Kit.dot ||= dotTexture()), color: col, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })); m.position.copy(p); m.scale.setScalar(s); this.g.add(m); this.lt.push({ m, s, fn }); };
-    const k = Math.max(0.6, R.x / 6); mk(L, 0xff2010, 0.9 * k, () => 1); mk(R, 0x10ff50, 0.9 * k, () => 1); mk(T, 0xffffff, 0.7 * k, () => 1); mk(B, 0xff2a18, 1.3 * k, (t) => ((t * 0.9) % 1 < 0.12 ? 1.6 : 0)); for (const p of [L, R]) mk(p.clone().add(v(0, 0, 0.3)), 0xffffff, 1.7 * k, (t) => ((t * 0.8 + 0.5) % 1 < 0.05 ? 1.6 : 0)); this.land = land;
-    const sp = (this.spot = new THREE.SpotLight(0xfff0d8, 0, 420, 0.32, 0.6, 1.1)); sp.position.copy(land); sp.target.position.copy(land).add(v(0, -9, -60)); this.g.add(sp, sp.target);
-  }
-}
-function dotTexture() { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.18, 'rgba(255,255,255,.75)'); g.addColorStop(0.5, 'rgba(255,255,255,.12)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); }
-const GLASS = '#141c24', font = (px, w = 700) => `${w} ${px}px "Archivo", Arial, sans-serif`;
-const glassGrad = (x, y0, y1) => { const g = x.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, '#31475a'); g.addColorStop(1, GLASS); return g; };
+import { Kit, loft, slab, v, font, glassGrad, GLASS } from './kit.js';
+import { HANGAR } from './hangar.js';
 
 const BUILD = {
   c172(k) {
@@ -109,7 +33,7 @@ const BUILD = {
       x.fillStyle = GLASS; for (const [a, b] of [[0.505, 0.575], [0.585, 0.64], [0.65, 0.69]]) for (const q of [0, 1]) { const y0 = q ? 1 - b : a, y1 = q ? 1 - a : b; const o = (a - 0.5) * 6; x.beginPath(); x.moveTo(X(-15.85 + o * 0.5), Y(y0)); x.lineTo(X(-15.85 + o * 0.5), Y(y1)); x.lineTo(X(-15.1 + o * 0.7), Y(y1)); x.lineTo(X(-15.1 + o * 0.7), Y(y0)); x.fill(); }
     });
     k.wing({ x0: 1.5, y0: -1.25, z0: -5.6, c0: 7.4, x1: 6.2, y1: -0.8, z1: -2.75, c1: 4.0, th: 0.13, mat: G, cuts: [['flap', 0.08, 0.99]] }); k.wing({ x0: 6.2, y0: -0.8, z0: -2.75, c0: 4.0, x1: 16.6, y1: 0.35, z1: 3.1, c1: 1.6, th: 0.11, mat: G, cuts: [['flap', 0.01, 0.62], ['ail', 0.66, 0.95]] }); k.add(loft([[-7, 0.4, 0.2, -1.5], [-4.5, 2.0, 0.85, -1.5], [2.5, 2.1, 0.9, -1.5], [6, 0.5, 0.2, -1.5]], { seg: 24, exp: 2.6 }), W);
-    for (const s of [1, -1]) { k.add(slab(v(s * 16.6, 0.35, 3.1), v(s * 17.05, 2.6, 4.5), 1.6, 0.55, 0.09, 0, 1, v(1, 0, 0), null, 0), O); const nz = k.add(new THREE.LatheGeometry([[0.98, 0], [1.13, 0.12], [1.2, 0.8], [1.17, 1.9], [0.98, 3.0], [0.84, 3.4], [0.8, 3.3], [0.9, 2.6], [0.98, 0.7], [0.98, 0]].map((p) => new THREE.Vector2(...p)), 32).rotateX(Math.PI / 2), W, s * 5.75, -2.15, -5.9); nz.material.side = THREE.DoubleSide; k.add(new THREE.TorusGeometry(1.06, 0.075, 8, 32), k.mat(0xdfe3e6, { metalness: 0.9, roughness: 0.18 }), s * 5.75, -2.15, -5.88); const fan = k.add(new THREE.CircleGeometry(0.98, 32).rotateY(Math.PI), k.mat(0x3a3f45, { metalness: 0.8, roughness: 0.45, side: 2 }), s * 5.75, -2.15, -5.35); fan.castShadow = false; k.add(new THREE.ConeGeometry(0.28, 0.6, 16).rotateX(-Math.PI / 2), W, s * 5.75, -2.15, -5.6); k.add(new THREE.ConeGeometry(0.55, 1.9, 20).rotateX(Math.PI / 2), D, s * 5.75, -2.15, -2.2); k.add(new THREE.BoxGeometry(0.28, 1.1, 3.6), G, s * 5.75, -1.05, -3.0); k.wheel(s * 3.8, -3.6, 1.1, 0.58, 0.42, -1.0, { double: 0.44, retract: [0, 0, s] }); }
+    for (const s of [1, -1]) { k.add(slab(v(s * 16.6, 0.35, 3.1), v(s * 17.05, 2.6, 4.5), 1.6, 0.55, 0.09, 0, 1, v(1, 0, 0), null, 0), O); const nz = k.add(new THREE.LatheGeometry([[0.98, 0], [1.13, 0.12], [1.2, 0.8], [1.17, 1.9], [0.98, 3.0], [0.84, 3.4], [0.8, 3.3], [0.9, 2.6], [0.98, 0.7], [0.98, 0]].map((p) => new THREE.Vector2(...p)), 32).rotateX(Math.PI / 2), W, s * 5.75, -2.15, -5.9); nz.material.side = THREE.DoubleSide; k.add(new THREE.TorusGeometry(1.06, 0.075, 8, 32), k.mat(0xdfe3e6, { metalness: 0.9, roughness: 0.18 }), s * 5.75, -2.15, -5.88); const fan = k.add(new THREE.CircleGeometry(0.98, 32).rotateY(Math.PI), k.mat(0x3a3f45, { metalness: 0.8, roughness: 0.45, side: 2 }), s * 5.75, -2.15, -5.35); fan.castShadow = false; k.add(new THREE.ConeGeometry(0.28, 0.6, 16).rotateX(-Math.PI / 2), W, s * 5.75, -2.15, -5.6); k.add(new THREE.ConeGeometry(0.55, 1.9, 20).rotateX(Math.PI / 2), D, s * 5.75, -2.15, -2.2); k.add(new THREE.BoxGeometry(0.28, 1.1, 3.6), G, s * 5.75, -1.05, -3.0); k.wheel(s * 3.8, -3.6, 1.1, 0.58, 0.42, -1.0, { double: 0.44, retract: [0, 0, -s] }); }
     k.wheel(0, -3.6, -11.6, 0.38, 0.24, -1.6, { double: 0.24, retract: [1, 0, 0] }); k.wing({ x0: 0.4, y0: 1.05, z0: 14.9, c0: 4.0, x1: 6.2, y1: 1.65, z1: 18.3, c1: 1.4, th: 0.1, cut: 0.7, mat: G, cuts: [['elev', 0.1, 0.97]], camber: 0 }); k.fin({ y0: 1.5, z0: 12.3, c0: 6.2, y1: 7.85, z1: 17.4, c1: 2.1, mat: O, rudMat: O, th: 0.1 }); k.flag(0.31, 5.0, 17.0, 1.7); k.lights(v(-17, 0.45, 4), v(17, 0.45, 4), v(0, 1.5, 20.7), v(0, 2.15, 0), v(0, -2.3, -11.8));
   },
   f16(k) {
@@ -119,21 +43,21 @@ const BUILD = {
     k.add(loft([[-6.5, 0.05, 0.03, 0.45], [-5.8, 0.36, 0.42, 0.56], [-4.7, 0.44, 0.66, 0.6], [-3.6, 0.4, 0.55, 0.6], [-2.2, 0.12, 0.18, 0.62]], { seg: 28 }), k.mat(0x3a2f18, { metalness: 0.85, roughness: 0.07 })); k.add(loft([[-3.2, 0.2, 0.25, 0.6], [-1, 0.32, 0.3, 0.6], [2, 0.26, 0.26, 0.58], [5, 0.2, 0.18, 0.55]], { seg: 20 }), A);
     k.wing({ x0: 0.7, y0: 0.05, z0: -1.55, c0: 5.0, x1: 4.55, y1: 0.05, z1: 2.0, c1: 1.15, th: 0.045, mat: A, cuts: [['flap', 0.05, 0.6], ['ail', 0.62, 0.97]], camber: 0.006 }); k.wing({ x0: 0.45, y0: 0.08, z0: -5.0, c0: 5.2, x1: 1.1, y1: 0.06, z1: -1.6, c1: 2.2, th: 0.03, mat: A, camber: 0 });
     for (const s of [1, -1]) { const h = v(s * 0.75, -0.05, 4.9), m = k.add(slab(v(s * 0.75, -0.05, 3.7), v(s * 2.75, -0.3, 5.5), 2.6, 0.95, 0.045, 0, 1, undefined, h, 0), A, h.x, h.y, h.z); m.userData.axis = v(1, 0, 0); k.surf.elev.push(m); k.fin({ y0: -0.5, z0: 2.6, c0: 1.5, y1: -1.15, z1: 3.1, c1: 0.9, x: s * 0.5, x1: s * 0.75, th: 0.05, mat: B, rud: false }); k.add(loft([[1.0, 0.01, 0.01, 0.05], [1.4, 0.075, 0.075, 0.05], [3.6, 0.075, 0.075, 0.05], [3.9, 0.06, 0.06, 0.05]], { seg: 12 }), k.mat(0xe6e8e9), s * 4.62, 0, 0); k.add(slab(v(s * 4.62, -0.2, 3.3), v(s * 4.62, 0.32, 3.4), 0.5, 0.3, 0.05, 0, 1, v(1, 0, 0), null, 0), B); k.wheel(s * 1.2, -1.75, 0.75, 0.34, 0.22, -0.55, { retract: [-1, 0, 0] }); }
-    k.wheel(0, -1.75, -3.2, 0.24, 0.16, -0.95, { retract: [-1, 0, 0] }); k.fin({ y0: 0.55, z0: 2.0, c0: 3.4, y1: 3.15, z1: 4.6, c1: 1.35, mat: A, th: 0.055, cut: 0.74 }); k.flag(0.075, 2.2, 4.55, 0.7); k.add(new THREE.CylinderGeometry(0.62, 0.46, 0.95, 28, 1, true).rotateX(-Math.PI / 2), k.mat(0x33373b, { metalness: 0.85, roughness: 0.35, side: 2 }), 0, 0, 5.8); const e = k.add(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ color: 0x120a06 }), 0, 0, 5.5); k.nozzle = e;
+    k.wheel(0, -1.75, -3.2, 0.24, 0.16, -0.95, { retract: [-1, 0, 0] }); k.fin({ y0: 0.55, z0: 2.0, c0: 3.4, y1: 3.15, z1: 4.6, c1: 1.35, mat: A, th: 0.055, cut: 0.74 }); k.flag(0.075, 2.2, 4.55, 0.7); k.add(new THREE.CylinderGeometry(0.62, 0.46, 0.95, 28, 1, true).rotateX(-Math.PI / 2), k.mat(0x33373b, { metalness: 0.85, roughness: 0.35, side: 2 }), 0, 0, 5.8); const e = k.add(new THREE.CircleGeometry(0.5, 24), new THREE.MeshBasicMaterial({ color: 0x120a06 }), 0, 0, 5.5); k.nozzles.push(e);
     for (const [r, l, c, o] of [[0.42, 5.2, 0xff7a2a, 0.28], [0.27, 3.4, 0x8fb4ff, 0.6]]) { const f = new THREE.Mesh(new THREE.ConeGeometry(r, l, 20, 1, true).rotateX(Math.PI / 2).translate(0, 0, l / 2), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false, side: 2 })); f.position.z = 6.1; k.g.add(f); k.flames.push(f); } k.lights(v(-4.65, 0.05, 2.4), v(4.65, 0.05, 2.4), v(0, 1.0, 5.5), v(0, 3.2, 5.2), v(0, -1.2, -3.2));
   },
 };
 
 export class PlaneModel {
-  constructor(id) { this.id = id; this.spec = SPECS[id]; const k = (this.k = new Kit()); BUILD[id](k); this.group = k.g; this.t = 0; this.ang = 0; }
+  constructor(id) { this.id = id; this.spec = SPECS[id]; const k = (this.k = new Kit()); (BUILD[id] || HANGAR[id])(k); this.group = k.g; this.t = 0; this.ang = 0; }
   update(dt, a, env) { // a: Aircraft
     const k = this.k, S = k.surf, Q = (m, r) => m.quaternion.setFromAxisAngle(m.userData.axis, r); this.t += dt; const au = 0.35 + 0.65 * a.authority(Math.max(a.speed, 1));
     for (const m of S.ailR) Q(m, -a.ail * 0.38 * au); for (const m of S.ailL) Q(m, a.ail * 0.38 * au); for (const m of S.elev) Q(m, -(a.elev + a.trim * 0.4) * 0.35 * au); for (const m of S.rud) Q(m, a.rud * 0.42 * au); for (const m of S.flap) Q(m, a.flaps * 0.6);
     for (const { g, retract } of k.gear) if (retract) { const c = 1 - a.gearPos; g.rotation.set(retract[0] * c * 1.5, 0, retract[2] * c * 1.45); g.visible = c < 0.98; }
     const rpm = a.crashed ? 0 : 0.12 + a.engine * 0.88; this.ang += dt * (8 + rpm * 60); for (const p of k.props) { p.bl.rotation.z = this.ang; p.bl.visible = true; p.d.material.opacity = 0.9; p.bl.children.forEach((b) => (b.visible = a.crashed || rpm < 0.35 || Math.floor(this.t * 60) % 3 === 0)); p.d.visible = !a.crashed; }
-    const ab = Math.max(0, (a.engine - 0.8) / 0.2); k.flames.forEach((f, i) => { f.visible = ab > 0.02; f.scale.set(1, 1, ab * (0.85 + 0.15 * Math.sin(this.t * 90 + i))); }); if (k.nozzle) k.nozzle.material.color.setRGB(0.05 + a.engine * 0.6 + ab * 1.4, 0.02 + a.engine * 0.13 + ab * 0.6, 0.01 + ab * 0.2);
+    const ab = Math.max(0, (a.engine - 0.8) / 0.2); k.flames.forEach((f, i) => { f.visible = ab > 0.02; f.scale.set(1, 1, ab * (0.85 + 0.15 * Math.sin(this.t * 90 + i))); }); for (const e of k.nozzles) e.material.color.setRGB(0.05 + a.engine * 0.6 + ab * 1.4, 0.02 + a.engine * 0.13 + ab * 0.6, 0.01 + ab * 0.2);
     const n = U.uNight.value, vis = 0.25 + n * 0.75; for (const l of k.lt) { const i = l.fn(this.t) * vis; l.m.visible = i > 0.01; l.m.scale.setScalar(l.s * (0.5 + 0.6 * i)); l.m.material.opacity = Math.min(1, i); } k.spot.intensity = n > 0.3 && a.gearPos > 0.5 ? 260 * n : 0;
     if (env && k.bodyMat.envMap !== env) { this.group.traverse((o) => { if (o.material?.isMeshStandardMaterial) { o.material.envMap = env; o.material.envMapIntensity = n > 0.5 ? 5 : 1; o.material.needsUpdate = true; } }); }
   }
-  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { o.geometry?.dispose(); if (o.material && o.material.map !== Kit.dot) { o.material.map?.dispose(); o.material.dispose(); } }); }
+  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { o.geometry?.dispose(); if (o.material && (!o.material.map || o.material.map !== Kit.dot)) { o.material.map?.dispose(); o.material.dispose(); } }); }
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { World, QUALITY } from './world.js';
 import { U, skyMaterial } from './shaders.js';
 import { Aircraft, euler } from './physics.js';
-import { SPECS, ORDER } from './specs.js';
+import { SPECS, ORDER, FLEET } from './specs.js';
 import { PlaneModel } from './planes.js';
 import { Input } from './input.js';
 import { Hud } from './hud.js';
@@ -105,7 +105,8 @@ function showShot(f) { const m = $('sh-m'), img = f.type.startsWith('image'), e 
 // ---------- arayüz ----------
 function bindUi() {
   $('planes').innerHTML = ORDER.map((id) => { const s = SPECS[id]; return `<button role="radio" data-id="${id}"><b>${s.name}</b><span>${s.role}</span><em>${Math.round(s.vCruise * 3.6)} km/sa seyir, ${(s.mass / 1000).toFixed(1).replace('.', ',')} ton</em></button>`; }).join('');
-  $('planes').onclick = (e) => { const b = e.target.closest('button'); if (b) { setPlane(b.dataset.id); ac.gearPos = ac.spec.retract ? 0 : 1; syncUi(); } };
+  const choose = (id) => { setPlane(id); ac.gearPos = ac.spec.retract ? 0 : 1; syncUi(); }; $('planes').onclick = (e) => { const b = e.target.closest('button'); if (b) choose(b.dataset.id); };
+  $('fleet').innerHTML = Object.keys(FLEET).map((g) => `<button role="tab" data-g="${g}">${g}</button>`).join(''); $('fleet').onclick = (e) => { const g = e.target.dataset?.g; if (g && !FLEET[g].includes(opt.plane)) choose(FLEET[g][0]); };
   $('o-time').onclick = (e) => e.target.dataset?.v && setTime(e.target.dataset.v); $('o-mode').onclick = (e) => { const v = e.target.dataset?.v; if (v) { opt.mode = v; syncUi(); } };
   document.querySelectorAll('select[data-k]').forEach((q) => (q.onchange = () => (q.dataset.k === 'start' ? (opt.start = q.value) : setEnv(q.dataset.k, q.value))));
   $('go').onclick = () => startFlight(); $('pausebtn').onclick = () => pause(true); $('p-resume').onclick = () => pause(false); $('p-restart').onclick = () => startFlight(); $('p-menu').onclick = toMenu; $('mini').onclick = () => action('map'); $('mapclose').onclick = () => action('map'); $('mapvarda').onclick = () => { const o = opt.start; opt.start = 'varda'; const at = spawn(); opt.start = o; startFlight(at); }; $('p-replay').onclick = openReplay; $('p-photo').onclick = openPhoto;
@@ -120,7 +121,8 @@ function bindUi() {
   const v = $('view'); let d = null; v.onpointerdown = (e) => { d = [e.clientX, e.clientY]; v.setPointerCapture(e.pointerId); }; v.onpointermove = (e) => { if (!d) return; if (ph) { ph.a -= (e.clientX - d[0]) * 0.006; ph.el = Math.max(-1.4, Math.min(1.45, ph.el + (e.clientY - d[1]) * 0.005)); d = [e.clientX, e.clientY]; return; } orb.x -= (e.clientX - d[0]) * 0.006; orb.y = Math.max(-0.5, Math.min(1.2, orb.y + (e.clientY - d[1]) * 0.005)); orb.t = 2.5; d = [e.clientX, e.clientY]; }; v.onpointerup = v.onpointercancel = () => (d = null); v.addEventListener('wheel', (e) => { e.preventDefault(); if (ph) { ph.r = Math.max(ac.spec.cam * 0.35, Math.min(600, ph.r * Math.exp(e.deltaY * 0.001))); return; } orb.zoom = Math.max(0.5, Math.min(4, orb.zoom * Math.exp(e.deltaY * 0.001))); }, { passive: false });
 }
 function syncUi() {
-  document.querySelectorAll('#planes button').forEach((b) => { const on = b.dataset.id === opt.plane; b.setAttribute('aria-checked', on); if (on && state === 'menu' && innerWidth < 820) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }); document.querySelectorAll('select[data-k]').forEach((q) => (q.value = opt[q.dataset.k])); for (const [id, key] of [['o-time', 'time'], ['o-mode', 'mode']]) $(id).querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === opt[key]));
+  const G = Object.keys(FLEET).find((g) => FLEET[g].includes(opt.plane)); document.querySelectorAll('#fleet button').forEach((b) => b.setAttribute('aria-selected', b.dataset.g === G));
+  document.querySelectorAll('#planes button').forEach((b) => { b.hidden = !FLEET[G].includes(b.dataset.id); const on = b.dataset.id === opt.plane; b.setAttribute('aria-checked', on); if (on && state === 'menu' && innerWidth < 820) b.scrollIntoView({ block: 'nearest', inline: 'center' }); }); document.querySelectorAll('select[data-k]').forEach((q) => (q.value = opt[q.dataset.k])); for (const [id, key] of [['o-time', 'time'], ['o-mode', 'mode']]) $(id).querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === opt[key]));
   $('modehint').textContent = `${SPECS[opt.plane].blurb} ${opt.mode === 'easy' ? 'Kolay: tuşu bırakınca uçak kendi düzelir.' : 'Gerçekçi: perdövites, flap, iniş takımı ve sert iniş hesaba katılır.'}`; { const h = world.hourTarget; $('s-hour').value = h; $('s-hourv').textContent = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`; } $('s-real').checked = opt.mode === 'real'; $('s-inv').checked = input.invert; $('s-snd').checked = sound.on; $('s-q').value = qname;
 }
 function resize() { const w = innerWidth, h = innerHeight; renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); hud.resize(); if (state === 'map') hud.drawBig($('map'), ac); }
