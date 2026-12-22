@@ -4,8 +4,8 @@ const VS = 'varying vec2 vU; void main(){ vU=uv; gl_Position=vec4(position.xy,0.
 const pass = (uniforms, fragmentShader, o = {}) => new THREE.ShaderMaterial({ uniforms, vertexShader: VS, fragmentShader, depthTest: false, depthWrite: false, ...o });
 export class Post {
   constructor(renderer, samples = 4) {
-    this.r = renderer; const hdr = { type: THREE.HalfFloatType, depthBuffer: false };
-    this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples }); this.mips = Array.from({ length: 5 }, () => new THREE.WebGLRenderTarget(4, 4, hdr));
+    this.r = renderer; const small = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat }, hdr = { ...small, depthBuffer: false }; // 32 bit HDR: yarım bant genişliği
+    this.main = new THREE.WebGLRenderTarget(4, 4, { ...small, samples }); this.mips = Array.from({ length: 5 }, () => new THREE.WebGLRenderTarget(4, 4, hdr));
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quad.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(this.quad); this.size = new THREE.Vector2();
     // Küçültürken eşik uygulanır, büyütürken üst üste toplanır (çift filtre)
     this.down = pass({ t: { value: null }, px: { value: new THREE.Vector2() }, first: { value: 0 } }, `varying vec2 vU; uniform sampler2D t; uniform vec2 px; uniform float first;

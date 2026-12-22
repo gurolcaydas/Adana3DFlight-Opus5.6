@@ -6,9 +6,9 @@ import { buildLandmarks, landmarkHit } from './landmarks.js';
 
 const V3 = THREE.Vector3, lerp = THREE.MathUtils.lerp;
 export const QUALITY = {
-  low: { keep: 0.5, near: 1200, view: 7000, trees: 1500, treeNear: 260, detail: { box: 0, small: 0, heat: 450, cars: 260 }, foot: 1024, cars: 120, shadow: 0, tex: 2048, px: 1, lampStep: 3 },
-  medium: { keep: 0.85, near: 2200, view: 12000, trees: 4200, treeNear: 480, detail: { box: 520, small: 200, heat: 1100, cars: 620 }, foot: 2048, cars: 300, shadow: 2048, tex: 4096, px: 1.5, lampStep: 1 },
-  high: { keep: 1, near: 3500, view: 18000, trees: 6500, treeNear: 800, detail: { box: 900, small: 380, heat: 1700, cars: 1000 }, foot: 2048, cars: 500, shadow: 4096, tex: 4096, px: 2, lampStep: 1 },
+  low: { keep: 0.5, near: 1200, view: 7000, trees: 1500, treeNear: 260, detail: { box: 0, small: 0, heat: 450, cars: 260 }, foot: 1024, cars: 120, shadow: 0, tex: 2048, px: 1, mp: 1.6, lampStep: 3 },
+  medium: { keep: 0.85, near: 2200, view: 12000, trees: 3400, treeNear: 480, detail: { box: 520, small: 200, heat: 1100, cars: 620 }, foot: 2048, cars: 300, shadow: 2048, tex: 4096, px: 1.5, mp: 2.1, lampStep: 1 },
+  high: { keep: 1, near: 3500, view: 18000, trees: 6500, treeNear: 800, detail: { box: 900, small: 380, heat: 1700, cars: 1000 }, foot: 2048, cars: 500, shadow: 4096, tex: 4096, px: 2, mp: 4.2, lampStep: 1 },
 };
 const DAY = { sun: [-0.66, 0.56, 0.50], sunCol: [1.0, 0.87, 0.70], sunI: 4.4, hemi: [0.56, 0.72, 1.0], hemiG: [0.42, 0.35, 0.26], hemiI: 1.45, horizon: [0.56, 0.68, 0.80], zenith: [0.055, 0.17, 0.46], fog: 2.1e-5 };
 const NIGHT = { sun: [0.55, 0.62, 0.56], sunCol: [0.55, 0.68, 1.0], sunI: 0.38, hemi: [0.16, 0.22, 0.40], hemiG: [0.12, 0.09, 0.07], hemiI: 0.75, horizon: [0.020, 0.026, 0.045], zenith: [0.0035, 0.006, 0.017], fog: 3.2e-5 };
@@ -204,8 +204,8 @@ export class World {
     const px = (2 * h) / this.q.foot, x = Math.round(c.x / px) * px, z = Math.round(c.z / px) * px, R = this.renderer, s = this.scene, cam = this.footCam; this.footAt = { x: c.x, z: c.z, t: now }; cam.position.set(x, 5000, z); cam.lookAt(x, 0, z); cam.updateMatrixWorld();
     const old = R.getRenderTarget(), ac = R.autoClear, sh = R.shadowMap.autoUpdate, cc = R.getClearColor(new THREE.Color()), ca = R.getClearAlpha(), hide = [this.sky, this.clouds], keep = [];
     for (const t of this.tiles) { keep.push(t.o.visible); t.o.visible = Math.abs(t.x - x) < h + 600 && Math.abs(t.z - z) < h + 600; } for (const t of this.trees) { t.o.visible = false; t.f.visible = Math.abs(t.x - x) < h + 300 && Math.abs(t.z - z) < h + 300; if (t.f.visible) t.f.count = t.n; }
-    R.autoClear = false; R.shadowMap.autoUpdate = false; R.setRenderTarget(this.foot); R.setClearColor(0x000000, 0); R.clear(); for (const k of [0, 1]) { cam.layers.set(k + 1); s.overrideMaterial = this.footMat[k]; R.render(s, cam); }
-    s.overrideMaterial = null; R.setRenderTarget(old); R.setClearColor(cc, ca); R.autoClear = ac; R.shadowMap.autoUpdate = sh; this.tiles.forEach((t, i) => (t.o.visible = keep[i])); U.uFootR.value.set(x, z, h, 1);
+    R.autoClear = false; const nu = R.shadowMap.needsUpdate; R.shadowMap.autoUpdate = R.shadowMap.needsUpdate = false; R.setRenderTarget(this.foot); R.setClearColor(0x000000, 0); R.clear(); for (const k of [0, 1]) { cam.layers.set(k + 1); s.overrideMaterial = this.footMat[k]; R.render(s, cam); }
+    s.overrideMaterial = null; R.setRenderTarget(old); R.setClearColor(cc, ca); R.autoClear = ac; R.shadowMap.autoUpdate = sh; R.shadowMap.needsUpdate = nu; this.tiles.forEach((t, i) => (t.o.visible = keep[i])); U.uFootR.value.set(x, z, h, 1);
   }
 
   // ---------- trafik ----------

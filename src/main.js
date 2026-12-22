@@ -24,7 +24,7 @@ function fail(e) { console.error(e); $('loadtxt').textContent = 'Yüklenemedi: '
 async function boot() {
   document.body.classList.toggle('touch', touch);
   try { renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: qname === 'low', powerPreference: 'high-performance' }); } catch { throw new Error('tarayıcında WebGL 2 kapalı'); }
-  maxDpr = Math.min(devicePixelRatio || 1, QUALITY[qname].px); dpr = P.has('dpr') ? +P.get('dpr') : maxDpr; renderer.setPixelRatio(dpr); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.shadowMap.enabled = QUALITY[qname].shadow > 0; renderer.shadowMap.type = THREE.PCFShadowMap;
+  const cap = () => Math.min(devicePixelRatio || 1, QUALITY[qname].px, Math.sqrt((QUALITY[qname].mp * 1e6) / (innerWidth * innerHeight))); maxDpr = cap(); addEventListener('resize', () => { maxDpr = cap(); if (!P.has('dpr')) { dpr = Math.min(dpr, maxDpr); resize(); } }); dpr = P.has('dpr') ? +P.get('dpr') : maxDpr; renderer.setPixelRatio(dpr); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0; renderer.shadowMap.enabled = QUALITY[qname].shadow > 0; renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); location.reload(); });
   if (qname !== 'low') post = new Post(renderer); scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(58, 1, 1, 160000); world = new World(scene, renderer, qname); sim.world = world; sim.scene = scene; sim.cam = cam; sim.renderer = renderer;
   await Promise.all([world.load((v) => { $('loadbar').style.width = v * 100 + '%'; if (v > 0.9) $('loadtxt').textContent = 'Şehir kuruluyor'; }), document.fonts.load('700 20px Archivo', 'AaŞşİı')]);
@@ -129,6 +129,7 @@ function frame(dt) {
   cam.near = camMode === 1 && state !== 'menu' ? 0.5 : Math.max(1, Math.min(6, ac.agl / 60)); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); world.update(run ? dt : 0, cam, model.group.position); U.uPx.value = (renderer.getDrawingBufferSize(new THREE.Vector2()).y / 1080) * (58 / cam.fov); if (world.pitchMat) world.pitchMat.emissiveIntensity = world.night * 0.9;
   if (state === 'fly') { hud.t += dt; hud.draw(ac, cam, camMode, touch); if ((sim.f = (sim.f || 0) + 1) % 2) hud.drawMini(ac); if (touch) { $('thr').firstElementChild.style.height = ac.throttle * 100 + '%'; $('thr').lastElementChild.textContent = `Gaz %${Math.round(ac.throttle * 100)}`; } }
   sound.update(ac, camMode === 1, state !== 'fly');   const inside = state !== 'menu' && camMode === 1 && !ac.crashed; if (inside && cockpit?.id !== opt.plane) { cockpit?.dispose(); cockpit = new Cockpit(opt.plane); cockpit.id = opt.plane; }
+  if (qname === 'medium' && post) { renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = (sim.sh = !sim.sh); } // gölge iki karede bir
   const draw = () => { renderer.render(scene, cam); if (inside) cockpit.render(renderer, cam, ac, run ? dt : 0, envMap(), world.sunDir); };
   post ? post.render(draw, world.night) : draw();
 }
